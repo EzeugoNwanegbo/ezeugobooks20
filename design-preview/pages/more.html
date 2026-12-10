@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>More</title>
+<link rel="stylesheet" href="../system/gd.css">
+<script src="../system/gd.js"></script>
+<style>
+.me { display: flex; gap: 14px; align-items: center; }
+.me .avatar { width: 52px; height: 52px; font-size: 18px; }
+.me b { font-size: 18px; display: block; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.stat b { display: block; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stat span { font-size: 12.5px; color: var(--ink-2); }
+</style>
+</head>
+<body data-tab="more">
+<header class="top">
+  <a class="wordmark" href="home.html">G&amp;D</a>
+  <span class="grow"></span>
+  <button class="icon-btn" aria-label="Switch light or dark" onclick="gdToggleTheme()"><span class="ms">contrast</span></button>
+  <a class="icon-btn" href="settings.html" aria-label="Settings"><span class="ms">settings</span></a>
+</header>
+
+<main class="page">
+  <a class="me" href="settings.html" style="text-decoration:none">
+    <span class="avatar">AO</span>
+    <span style="flex:1"><b>Ada Okafor</b><span class="muted" style="font-size:14px">Scholar Corporal · Medicine, Year 3</span></span>
+    <span class="ms muted">chevron_right</span>
+  </a>
+
+  <div class="stats">
+    <div class="stat"><b>6</b><span>day streak</span></div>
+    <div class="stat"><b>1,240</b><span>points</span></div>
+    <div class="stat"><b>9/15</b><span>cookies today</span></div>
+  </div>
+
+  <div>
+    <p class="group-label">Study</p>
+    <div class="list">
+      <a class="item" href="history.html"><span class="lead"><span class="ms">history</span></span><span class="body"><b>History</b></span><span class="ms trail">chevron_right</span></a>
+      <a class="item" href="clerking.html"><span class="lead"><span class="ms">stethoscope</span></span><span class="body"><b>Patient clerking</b><span>Practise a structured history</span></span><span class="ms trail">chevron_right</span></a>
+    </div>
+  </div>
+  <div>
+    <p class="group-label">Community</p>
+    <div class="list">
+      <a class="item" href="leaderboard.html"><span class="lead"><span class="ms">leaderboard</span></span><span class="body"><b>Leaderboard</b></span><span class="trail">#4 this week</span></a>
+      <a class="item" href="friends.html"><span class="lead"><span class="ms">group</span></span><span class="body"><b>Friends</b></span><span class="ms trail">chevron_right</span></a>
+      <a class="item" href="battles.html"><span class="lead"><span class="ms">swords</span></span><span class="body"><b>Battles</b></span><span class="badge accent">1 waiting</span></a>
+      <a class="item" href="battle-royale.html"><span class="lead"><span class="ms">sports_kabaddi</span></span><span class="body"><b>Battle Royale</b></span><span class="ms trail">chevron_right</span></a>
+    </div>
+  </div>
+  <div>
+    <p class="group-label">Your space</p>
+    <div class="list">
+      <a class="item" href="settings.html"><span class="lead"><span class="ms">tune</span></span><span class="body"><b>Personalize</b><span>How G&amp;D answers you</span></span><span class="ms trail">chevron_right</span></a>
+      <a class="item" href="feedback.html"><span class="lead"><span class="ms">chat</span></span><span class="body"><b>Feedback</b></span><span class="ms trail">chevron_right</span></a>
+      <button class="item"><span class="lead"><span class="ms">explore</span></span><span class="body"><b>Replay the app guide</b></span></button>
+      <a class="item" href="admin.html"><span class="lead"><span class="ms">admin_panel_settings</span></span><span class="body"><b>Admin</b><span>Admins only</span></span><span class="ms trail">chevron_right</span></a>
+    </div>
+  </div>
+  <a class="btn ghost block" href="auth.html"><span class="ms">logout</span>Sign out</a>
+</main>
+</body>
+</html>

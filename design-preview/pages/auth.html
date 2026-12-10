@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sign in to G&amp;D</title>
+<link rel="stylesheet" href="../system/gd.css">
+<script src="../system/gd.js"></script>
+<style>
+body { overflow-y: auto; }
+.wrap { flex: 1; display: flex; flex-direction: column; padding: calc(var(--sat) + 12px) 20px calc(var(--sab) + 20px); max-width: 440px; width: 100%; margin: 0 auto; }
+.wrap .wordmark { font-size: 30px; }
+.hello { margin-top: 40px; }
+.hello h1 { font-size: 32px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; }
+.or { display: flex; align-items: center; gap: 12px; color: var(--ink-2); font-size: 13px; margin: 20px 0; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.pw { position: relative; }
+.pw .input { padding-right: 52px; }
+.pw button { position: absolute; right: 3px; top: 3px; }
+.swap { margin-top: auto; padding-top: 28px; text-align: center; font-size: 15px; color: var(--ink-2); }
+.swap button { color: var(--accent); font-weight: 600; min-height: 44px; padding: 0 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="wordmark" href="home.html" aria-label="G and D home">G&amp;D</a>
+  <div class="hello">
+    <h1 id="h">Good to see you again.</h1>
+    <p class="lede" id="s">Sign in to pick up where you left off.</p>
+  </div>
+
+  <a class="btn ghost block" href="chat.html" style="margin-top:28px"><svg width="20" height="20" viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62Z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18Z"/><path fill="#FBBC05" d="M3.97 10.72a5.4 5.4 0 0 1 0-3.44V4.95H.96a9 9 0 0 0 0 8.1l3.01-2.33Z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58Z"/></svg>Continue with Google</a>
+  <div class="or">or with email</div>
+  <form class="stack" onsubmit="event.preventDefault();location.href='chat.html'">
+    <label class="field"><span>Email address</span><input class="input" type="email" autocomplete="email" inputmode="email" placeholder="you@university.edu"></label>
+    <label class="field"><span id="pl">Password</span><div class="pw"><input class="input" type="password" id="pw" autocomplete="current-password" placeholder="Enter your password"><button type="button" class="icon-btn" aria-label="Show password" onclick="pw.type=pw.type==='password'?'text':'password'"><span class="ms">visibility</span></button></div></label>
+    <button class="btn primary block" id="go">Sign in</button>
+  </form>
+  <p class="swap"><span id="q">Starting something new?</span> <button id="t">Create an account</button></p>
+</div>
+<script>
+let up = false;
+t.onclick = () => {
+  up = !up;
+  h.textContent = up ? 'Your next chapter.' : 'Good to see you again.';
+  s.textContent = up ? 'Create your account and bring your studies together.' : 'Sign in to pick up where you left off.';
+  go.textContent = up ? 'Create my account' : 'Sign in';
+  pw.placeholder = up ? 'Create a password' : 'Enter your password';
+  q.textContent = up ? 'Already part of G&D?' : 'Starting something new?';
+  t.textContent = up ? 'Sign in' : 'Create an account';
+};
+</script>
+</body>
+</html>

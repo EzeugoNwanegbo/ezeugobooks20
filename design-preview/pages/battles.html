@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Battles</title>
+<link rel="stylesheet" href="../system/gd.css">
+<script src="../system/gd.js"></script>
+<style>
+.record { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; }
+.record div + div { border-left: 1px solid var(--line); }
+.record b { display: block; font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.record span { font-size: 13px; color: var(--ink-2); }
+</style>
+</head>
+<body data-tab="more">
+<header class="top">
+  <a class="icon-btn" href="more.html" aria-label="Back"><span class="ms">arrow_back</span></a>
+  <h1>Battles</h1>
+  <span class="grow"></span>
+  <a class="btn sm accent" href="battle-royale.html" style="margin-right:4px"><span class="ms">add</span>New</a>
+</header>
+<main class="page">
+  <div class="panel record" aria-label="Your record">
+    <div><b style="color:var(--good)">7</b><span>Won</span></div>
+    <div><b>2</b><span>Drawn</span></div>
+    <div><b style="color:var(--bad)">3</b><span>Lost</span></div>
+  </div>
+
+  <div>
+    <h2 class="section-h" style="margin-bottom:10px">Open</h2>
+    <div class="list">
+      <div class="item" style="flex-wrap:wrap"><span class="avatar">TM</span><span class="body"><b>Challenge from tobi_m</b><span>Cardiac cycle · 10 Applied · expires in 20 h</span></span>
+        <div class="row-btns" style="width:100%;margin-top:4px"><button class="btn sm soft">Decline</button><a class="btn sm primary" href="practice-question.html">Play</a></div></div>
+      <div class="item"><span class="avatar">CE</span><span class="body"><b>You challenged chi.eze</b><span>Renal · waiting for them</span></span><button class="btn sm ghost">Withdraw</button></div>
+    </div>
+  </div>
+
+  <div>
+    <h2 class="section-h" style="margin-bottom:10px">Results</h2>
+    <div class="list">
+      <div class="item"><span class="avatar">FA</span><span class="body"><b>vs fola</b><span class="num">8 – 6 · Neuro</span></span><span class="badge good">Won</span></div>
+      <div class="item"><span class="avatar">TM</span><span class="body"><b>vs tobi_m</b><span class="num">5 – 7 · Renal</span></span><span class="badge bad">Lost</span></div>
+      <div class="item"><span class="avatar">CE</span><span class="body"><b>vs chi.eze</b><span class="num">6 – 6 · Cardiac</span></span><span class="badge">Draw</span></div>
+    </div>
+  </div>
+</main>
+</body>
+</html>

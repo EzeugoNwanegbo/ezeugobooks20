@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e0d0c">
+<title>B · Night Ward</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0&display=block" rel="stylesheet">
+<style>
+@font-face { font-family: "Varsity"; src: url("/public/fonts/varsity_regular.ttf") format("truetype"); font-display: swap; }
+:root {
+  --bg: #0e0d0c;
+  --raised: #181715;
+  --raised-2: #22201d;
+  --bone: #ebe3d4;
+  --bone-2: #a99f8d;
+  --line: rgba(235, 227, 212, 0.11);
+  --bronze: #c2a17a;
+  --med: #8fc2b0;          /* medicine discipline accent: one hue, used for sources */
+  --med-wash: rgba(143, 194, 176, 0.12);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; }
+body {
+  font: 400 16px/1.55 "Hanken Grotesk", system-ui, sans-serif;
+  color: var(--bone); background: var(--bg);
+  -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
+  display: flex; flex-direction: column; height: 100dvh; overflow: hidden;
+}
+.ms { font-family: "Material Symbols Outlined"; font-size: 20px; line-height: 1; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--med); outline-offset: 2px; border-radius: 8px; }
+.mono { font-family: "JetBrains Mono", monospace; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+
+header { padding: calc(var(--sat) + 8px) 8px 8px 16px; display: flex; align-items: center; gap: 4px; }
+.wordmark { font-family: "Varsity", serif; font-size: 22px; color: var(--bronze); margin-right: 8px; }
+.ctx { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
+.ctx b { font-size: 14px; font-weight: 600; }
+.ctx span { font-size: 12px; color: var(--bone-2); }
+.spacer { flex: 1; }
+.icon-btn { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; color: var(--bone-2); }
+.icon-btn:active { background: var(--raised-2); }
+
+/* Exam ribbon: a thin, honest progress line under the header */
+.ribbon { margin: 0 16px; height: 3px; border-radius: 2px; background: var(--raised-2); overflow: hidden; }
+.ribbon i { display: block; height: 100%; width: 64%; background: var(--bronze); border-radius: 2px; }
+
+main { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 18px 16px 20px; }
+.q { font-size: 20px; font-weight: 600; line-height: 1.3; letter-spacing: -0.015em; text-wrap: balance; }
+.q-meta { margin-top: 6px; color: var(--bone-2); display: flex; gap: 10px; align-items: center; }
+
+.sources { margin: 16px -16px 0; padding: 0 16px; display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.src {
+  flex: none; width: 168px; scroll-snap-align: start; text-align: left;
+  background: var(--raised); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px 12px;
+  transition: transform 160ms var(--ease-out), border-color 160ms var(--ease-out);
+}
+.src:active { transform: scale(0.97); }
+.src .n { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: var(--med-wash); color: var(--med); font: 600 11px/1 "JetBrains Mono", monospace; }
+.src b { display: block; margin-top: 8px; font-size: 13.5px; font-weight: 600; line-height: 1.25; }
+.src span { display: block; margin-top: 2px; color: var(--bone-2); }
+
+.prose { margin-top: 18px; text-wrap: pretty; }
+.prose p + p { margin-top: 12px; }
+.prose h3 { font-size: 13px; font-weight: 700; color: var(--bone-2); margin: 20px 0 6px; letter-spacing: 0.01em; }
+.prose strong { color: #fff; font-weight: 600; }
+.ref {
+  display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; vertical-align: 1px;
+  border-radius: 6px; background: var(--med-wash); color: var(--med); font: 600 11px/1 "JetBrains Mono", monospace; position: relative;
+}
+.ref::after { content: ""; position: absolute; inset: -12px; }
+
+.toolbar { margin-top: 18px; display: flex; gap: 2px; border-top: 1px solid var(--line); padding-top: 8px; margin-inline: -8px; }
+.toolbar button { height: 44px; min-width: 44px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; border-radius: 10px; color: var(--bone-2); font-size: 13.5px; font-weight: 500; }
+.toolbar button:active { background: var(--raised-2); }
+.toolbar .grow { flex: 1; }
+
+/* Bottom: big thumb button, scope + style folded into one chip row */
+footer { padding: 8px 12px calc(var(--sab) + 10px); background: linear-gradient(to top, var(--bg) 70%, transparent); }
+.chips { display: flex; gap: 6px; margin-bottom: 8px; }
+.chip { height: 32px; padding: 0 12px; border-radius: 999px; background: var(--raised); border: 1px solid var(--line); font-size: 13px; font-weight: 500; display: inline-flex; align-items: center; gap: 4px; color: var(--bone-2); }
+.chip b { color: var(--bone); font-weight: 600; }
+.bar { display: flex; gap: 8px; align-items: center; }
+.field { flex: 1; height: 52px; border-radius: 16px; background: var(--raised); border: 1px solid var(--line); display: flex; align-items: center; padding: 0 6px 0 16px; }
+.field input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--bone); font: 400 16px "Hanken Grotesk", sans-serif; }
+.field input::placeholder { color: #9a907f; }
+.mic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: var(--bone-2); }
+.go { width: 52px; height: 52px; border-radius: 16px; background: var(--bronze); color: #15110b; display: grid; place-items: center; transition: transform 160ms var(--ease-out); }
+.go:active { transform: scale(0.95); }
+
+.scrim { position: fixed; inset: 0; background: rgba(0,0,0,0.55); opacity: 0; pointer-events: none; transition: opacity 260ms var(--ease-out); }
+.sheet { position: fixed; inset: auto 0 0 0; max-height: 80dvh; background: var(--raised); border-radius: 22px 22px 0 0; border-top: 1px solid var(--line);
+  transform: translateY(100%); transition: transform 420ms var(--ease-drawer); padding: 0 16px calc(var(--sab) + 14px); display: flex; flex-direction: column; }
+body.open .scrim { opacity: 1; pointer-events: auto; }
+body.open .sheet { transform: none; }
+.grab { width: 36px; height: 5px; border-radius: 3px; background: var(--line); margin: 8px auto 10px; }
+.sh { display: flex; align-items: center; gap: 10px; }
+.sh .doc { flex: 1; }
+.sh b { display: block; font-size: 16px; }
+.sh span { color: var(--bone-2); }
+.excerpt { margin-top: 14px; padding: 14px 16px; border-radius: 14px; background: var(--bg); border: 1px solid var(--line); font-size: 15px; color: var(--bone-2); overflow-y: auto; }
+.excerpt mark { background: var(--med-wash); color: var(--bone); box-shadow: inset 0 -2px 0 var(--med); }
+.sa { display: flex; gap: 8px; margin-top: 14px; }
+.sa button { flex: 1; height: 50px; border-radius: 14px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.sa .p { background: var(--bone); color: var(--bg); }
+.sa .s { background: var(--raised-2); }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0ms !important; } }
+@media (min-width: 720px) { main, footer > *, .ribbon, header { max-width: 680px; margin-inline: auto; width: 100%; } .sheet { max-width: 560px; margin-inline: auto; } }
+</style>
+</head>
+<body>
+<header>
+  <span class="wordmark">G&amp;D</span>
+  <div class="ctx"><b>Renal block</b><span class="mono">MCQ in 12 days</span></div>
+  <span class="spacer"></span>
+  <button class="icon-btn" aria-label="New question"><span class="ms">edit_square</span></button>
+  <button class="icon-btn" aria-label="Menu"><span class="ms">menu</span></button>
+</header>
+<div class="ribbon" role="img" aria-label="64% of renal topics covered before the exam"><i></i></div>
+
+<main>
+  <h1 class="q">Why does nephrotic syndrome cause oedema?</h1>
+  <div class="q-meta mono"><span>DETAILED</span><span>·</span><span>YOUR FILES</span></div>
+
+  <div class="sources" aria-label="Sources used">
+    <button class="src" data-i="0"><span class="n">1</span><b>Renal Lecture 4</b><span class="mono">p.214 · upload</span></button>
+    <button class="src" data-i="1"><span class="n">2</span><b>Renal Lecture 4</b><span class="mono">p.216 · upload</span></button>
+    <button class="src" data-i="2"><span class="n">3</span><b>Ward notes (photo)</b><span class="mono">p.3 · OCR</span></button>
+  </div>
+
+  <div class="prose">
+    <p>Two things happen at once, Ada. The leaky glomerulus loses <strong>more than 3.5 g of protein a day</strong>, mostly albumin. Less albumin means lower plasma oncotic pressure, so fluid leaves the capillaries and pools in the tissues <button class="ref" data-i="0" aria-label="Source 1">1</button></p>
+    <p>The kidney also holds on to sodium directly: the collecting duct reabsorbs more through ENaC, expanding extracellular fluid even before albumin falls far <button class="ref" data-i="1" aria-label="Source 2">2</button></p>
+    <h3>On the ward</h3>
+    <p>Puffy eyes in the morning, pitting ankle oedema by evening, as fluid follows gravity through the day <button class="ref" data-i="2" aria-label="Source 3">3</button></p>
+  </div>
+
+  <div class="toolbar">
+    <button><span class="ms">quiz</span>Test me</button>
+    <span class="grow"></span>
+    <button aria-label="Copy"><span class="ms">content_copy</span></button>
+    <button aria-label="Read aloud"><span class="ms">volume_up</span></button>
+    <button aria-label="Take elsewhere"><span class="ms">ios_share</span></button>
+  </div>
+</main>
+
+<footer>
+  <div class="chips">
+    <button class="chip"><span class="ms" style="font-size:16px">folder</span><b>My files</b></button>
+    <button class="chip">Style <b>Detailed</b><span class="ms" style="font-size:16px">expand_more</span></button>
+  </div>
+  <div class="bar">
+    <label class="field"><input placeholder="Ask a follow-up" aria-label="Your question"><button class="mic" aria-label="Dictate"><span class="ms">mic</span></button></label>
+    <button class="go" aria-label="Send"><span class="ms">arrow_upward</span></button>
+  </div>
+</footer>
+
+<div class="scrim" id="scrim"></div>
+<section class="sheet" role="dialog" aria-modal="true" aria-labelledby="sd">
+  <div class="grab"></div>
+  <div class="sh">
+    <span class="ref" id="sn" style="width:28px;height:28px">1</span>
+    <div class="doc"><b id="sd">Renal Lecture 4</b><span class="mono" id="sp">p.214 · your upload</span></div>
+    <button class="icon-btn" id="close" aria-label="Close"><span class="ms">close</span></button>
+  </div>
+  <div class="excerpt" id="ex"></div>
+  <div class="sa"><button class="s"><span class="ms">quiz</span>Test me</button><button class="p"><span class="ms">open_in_new</span>Open page</button></div>
+</section>
+
+<script>
+const S = [
+  ["Renal Lecture 4", "p.214 · your upload", "…proteinuria above 3.5 g/24 h, hypoalbuminaemia and oedema. <mark>Hypoalbuminaemia reduces plasma oncotic pressure, favouring the movement of fluid into the interstitial space.</mark>"],
+  ["Renal Lecture 4", "p.216 · your upload", "…the 'overfill' account: <mark>primary renal sodium retention in the collecting duct, via increased ENaC activity,</mark> expands extracellular volume independent of albumin."],
+  ["Ward notes (photo)", "p.3 · read by OCR", "Neph wk — 9yo boy, <mark>periorbital swelling AM, ankle pitting PM.</mark> Urine dip 4+ protein."]
+];
+const b = document.body;
+document.querySelectorAll('[data-i]').forEach(el => el.addEventListener('click', () => {
+  const i = +el.dataset.i, s = S[i];
+  sn.textContent = i + 1; sd.textContent = s[0]; sp.textContent = s[1]; ex.innerHTML = s[2];
+  b.classList.add('open'); close.focus({ preventScroll: true });
+}));
+const shut = () => b.classList.remove('open');
+scrim.onclick = shut; close.onclick = shut;
+addEventListener('keydown', e => e.key === 'Escape' && shut());
+</script>
+</body>
+</html>

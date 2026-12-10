@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Delete your G&amp;D account</title>
+<link rel="stylesheet" href="../system/gd.css">
+<script src="../system/gd.js"></script>
+<style>
+.gone li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; font-size: 15px; }
+.gone li + li { border-top: 1px solid var(--line); }
+.gone .ms { color: var(--bad); font-size: 18px; margin-top: 1px; }
+.gone { list-style: none; padding: 0; }
+.foot { flex: none; padding: 10px 16px calc(var(--sab) + 10px); border-top: 1px solid var(--line); background: var(--bg); }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="icon-btn" href="settings.html" aria-label="Back"><span class="ms">arrow_back</span></a>
+  <h1>Delete account</h1>
+</header>
+<main class="page">
+  <div>
+    <h2 class="title">Delete your G&amp;D account</h2>
+    <p class="lede">This can't be undone. Before you go, you can copy any answer or export a Last Minute note.</p>
+  </div>
+  <div class="panel">
+    <b style="display:block;margin-bottom:4px">What gets deleted</b>
+    <ul class="gone">
+      <li><span class="ms">close</span>Your profile (name, university, year, course, preferences)</li>
+      <li><span class="ms">close</span>All uploaded documents and their extracted text</li>
+      <li><span class="ms">close</span>All conversations and chat messages</li>
+      <li><span class="ms">close</span>All study plans, topics, sessions, and answers</li>
+      <li><span class="ms">close</span>Your authentication credentials</li>
+    </ul>
+  </div>
+  <label class="field"><span>Type DELETE to confirm</span><input class="input" id="c" autocapitalize="characters" autocomplete="off" placeholder="DELETE"></label>
+</main>
+<div class="foot"><button class="btn danger block" id="d" disabled style="opacity:.45">Delete my account</button></div>
+<script>
+c.oninput = () => { const ok = c.value.trim() === 'DELETE'; d.disabled = !ok; d.style.opacity = ok ? 1 : .45; };
+</script>
+</body>
+</html>

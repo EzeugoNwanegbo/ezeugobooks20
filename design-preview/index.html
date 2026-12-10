@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>G&amp;D redesign — every page, phone first</title>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}
+body{font:400 15px/1.5 "Hanken Grotesk",system-ui,sans-serif;background:#262422;color:#eee;padding:24px 24px 64px}
+.bar{position:sticky;top:0;z-index:2;background:#262422;padding:8px 0 16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+h1{font-size:20px;font-weight:700;margin-right:auto}
+.lede{color:#b9b2a6;max-width:72ch;margin-top:-4px}
+.seg{display:flex;gap:2px;padding:3px;background:#34312e;border-radius:10px}
+.seg button{border:0;background:none;color:#cfc8bb;font:600 13px "Hanken Grotesk";height:34px;padding:0 14px;border-radius:8px;cursor:pointer}
+.seg button[aria-pressed=true]{background:#e9e0d1;color:#1b1814}
+h2{font-size:15px;font-weight:700;color:#e8c99f;margin:36px 0 14px}
+.row{display:flex;gap:28px;overflow-x:auto;padding:4px 4px 16px}
+figure{flex:none;width:390px}
+.phone{width:390px;height:844px;border-radius:40px;overflow:hidden;background:#000;box-shadow:0 0 0 8px #111,0 0 0 9px #444}
+iframe{width:390px;height:844px;border:0;display:block}
+figcaption{margin-top:18px;display:flex;justify-content:space-between;gap:8px}
+figcaption b{font-size:15px}
+figcaption a{color:#e8c99f;font-weight:600;text-decoration:none}
+.mobile{display:none}
+@media (max-width:860px){
+  body{padding:16px}.row,.phone{display:none}.mobile{display:block}
+  .mobile a{display:flex;justify-content:space-between;align-items:center;min-height:52px;padding:0 16px;background:#33302d;border-radius:12px;margin-top:8px;color:#eee;text-decoration:none;font-weight:600}
+  .mobile a span{color:#e8c99f}
+}
+</style>
+</head>
+<body>
+<div class="bar">
+  <h1>G&amp;D redesign: every page, phone first</h1>
+  <div class="seg" role="group" aria-label="Theme"><button aria-pressed="true" data-theme="light">Light · Study Desk</button><button aria-pressed="false" data-theme="dark">Dark · Night Ward</button></div>
+  <div class="seg" role="group" aria-label="Discipline"><button aria-pressed="true" data-disc="medicine">Medicine</button><button aria-pressed="false" data-disc="law">Law</button></div>
+</div>
+<p class="lede">21 screens at real iPhone size (390 × 844). Every one works: tap citations, switch tabs, open sheets, answer the practice question. Names, scores and book titles are sample data. Open any screen full size to click through the whole app.</p>
+<div id="out"></div>
+<script>
+const groups = [
+  ['Public', [['home','Homepage'],['auth','Sign in'],['onboarding','Onboarding'],['privacy','Privacy'],['delete-account','Delete account']]],
+  ['Study', [['chat','Chat'],['library','Library'],['practice-setup','Practice · setup'],['practice-question','Practice · question'],['practice-results','Practice · results'],['last-minute','Last Minute']]],
+  ['Your space', [['more','More menu'],['history','History'],['settings','Settings'],['feedback','Feedback']]],
+  ['Community', [['leaderboard','Leaderboard'],['friends','Friends'],['battles','Battles'],['battle-royale','Battle Royale']]],
+  ['Tools', [['clerking','Patient clerking'],['admin','Admin']]],
+];
+out.innerHTML = groups.map(([g, pages]) => `<h2>${g}</h2>
+  <div class="row">${pages.map(([f, n]) => `<figure><div class="phone"><iframe src="pages/${f}.html?theme=light" title="${n}" loading="lazy"></iframe></div><figcaption><b>${n}</b><a href="pages/${f}.html" target="_blank">Open ↗</a></figcaption></figure>`).join('')}</div>
+  <div class="mobile">${pages.map(([f, n]) => `<a href="pages/${f}.html">${n}<span>Open →</span></a>`).join('')}</div>`).join('');
+const send = msg => document.querySelectorAll('iframe').forEach(f => f.contentWindow && f.contentWindow.postMessage(msg, '*'));
+let state = { theme: 'light', discipline: 'medicine' };
+document.querySelectorAll('iframe').forEach(f => f.addEventListener('load', () => f.contentWindow.postMessage(state, '*')));
+document.querySelectorAll('[data-theme]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('[data-theme]').forEach(x => x.setAttribute('aria-pressed', x === b));
+  state.theme = b.dataset.theme; localStorage.setItem('gd-theme', state.theme); send(state);
+});
+document.querySelectorAll('[data-disc]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('[data-disc]').forEach(x => x.setAttribute('aria-pressed', x === b));
+  state.discipline = b.dataset.disc; send(state);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Practice</title>
+<link rel="stylesheet" href="../system/gd.css">
+<script src="../system/gd.js"></script>
+<style>
+.paths { display: grid; gap: 10px; }
+.path { text-align: left; display: flex; gap: 14px; align-items: flex-start; padding: 16px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--line); transition: transform 160ms var(--ease-out), border-color 160ms var(--ease-out); }
+.path[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.path:active { transform: scale(0.98); }
+.path .lead { width: 44px; height: 44px; border-radius: 12px; background: var(--surface-2); color: var(--accent); display: grid; place-items: center; flex: none; }
+.path b { display: block; font-size: 16px; }
+.path span.d { font-size: 14px; color: var(--ink-2); }
+.topic { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+.topic + .topic { border-top: 1px solid var(--line); }
+.topic .body { flex: 1; min-width: 0; }
+.topic b { font-size: 14.5px; font-weight: 500; display: block; }
+.topic .bar { margin-top: 6px; }
+.stepper { display: flex; align-items: center; gap: 4px; background: var(--surface-2); border-radius: 12px; padding: 3px; }
+.stepper button { width: 40px; height: 40px; border-radius: 9px; display: grid; place-items: center; }
+.stepper button:active { background: var(--surface); }
+.stepper output { min-width: 40px; text-align: center; font-weight: 700; font-size: 17px; }
+.sticky { flex: none; padding: 10px 16px; background: var(--bg); border-top: 1px solid var(--line); }
+</style>
+</head>
+<body data-tab="practice">
+<header class="top">
+  <h1>Practice</h1>
+  <span class="grow"></span>
+  <a class="icon-btn" href="battles.html" aria-label="Battles"><span class="ms">swords</span></a>
+</header>
+
+<main class="page">
+  <div>
+    <h2 class="title">Build your next session</h2>
+    <p class="lede">Questions come from your own files, with the page they came from.</p>
+  </div>
+
+  <div class="paths" data-choice>
+    <button class="path" aria-pressed="true"><span class="lead"><span class="ms">route</span></span><span><b>Follow a roadmap</b><span class="d">Learn topic by topic, with a plan to guide you.</span></span></button>
+    <button class="path" aria-pressed="false"><span class="lead"><span class="ms">bolt</span></span><span><b>Jump straight in</b><span class="d">Get a question set from across your files.</span></span></button>
+  </div>
+
+  <div>
+    <h2 class="section-h" style="margin-bottom:10px">Your roadmap · Cardiovascular <button>Change</button></h2>
+    <div class="list">
+      <div class="topic"><span class="body"><b>Cardiac cycle</b><div class="bar"><i style="width:90%"></i></div></span><span class="muted" style="font-size:13px">Strong</span></div>
+      <div class="topic"><span class="body"><b>Exercise response</b><div class="bar"><i style="width:45%"></i></div></span><span class="badge accent">Next up</span></div>
+      <div class="topic"><span class="body"><b>Blood pressure control</b><div class="bar"><i style="width:10%"></i></div></span><span class="muted" style="font-size:13px">New</span></div>
+    </div>
+  </div>
+
+  <div class="panel stack">
+    <div>
+      <span style="font-weight:600;font-size:14px">Question type</span>
+      <div class="seg" style="margin-top:8px">
+        <button aria-pressed="true">Recall</button><button aria-pressed="false">Applied</button>
+      </div>
+      <small class="muted" style="display:block;font-size:13px;margin-top:6px">Recall asks facts directly. Applied puts them in a scenario.</small>
+    </div>
+    <div class="split">
+      <span style="font-weight:600;font-size:14px">How many</span>
+      <div class="stepper"><button aria-label="Fewer"><span class="ms">remove</span></button><output class="num">10</output><button aria-label="More"><span class="ms">add</span></button></div>
+    </div>
+    <div>
+      <span style="font-weight:600;font-size:14px">Feedback</span>
+      <div class="seg" style="margin-top:8px"><button aria-pressed="true">After each question</button><button aria-pressed="false">At the end</button></div>
+    </div>
+  </div>
+</main>
+
+<div class="sticky"><a class="btn primary block" href="practice-question.html">Start practising<span class="ms">arrow_forward</span></a></div>
+</body>
+</html>

@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chat</title>
+<link rel="stylesheet" href="../system/gd.css">
+<script src="../system/gd.js"></script>
+<style>
+.q { margin-left: auto; max-width: 84%; width: fit-content; background: var(--ink); color: var(--bg); padding: 10px 14px; border-radius: 18px 18px 4px 18px; font-weight: 500; }
+.meta { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-2); margin-bottom: 10px; }
+.meta i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.acts { display: flex; gap: 2px; margin: 14px 0 0 -10px; }
+.acts button { height: 40px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; border-radius: 10px; font-size: 13.5px; font-weight: 500; color: var(--ink-2); }
+.acts button:active { background: var(--surface-2); }
+.composer { flex: none; padding: 8px 12px 8px; background: var(--bg); border-top: 1px solid var(--line); }
+.composer .seg { margin-bottom: 8px; }
+.ask { display: flex; align-items: flex-end; gap: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 22px; padding: 4px; }
+.scope { flex: none; height: 36px; padding: 0 10px; margin: 2px 0 2px 2px; border-radius: 18px; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: var(--accent); background: var(--surface-2); }
+.ask textarea { flex: 1; min-width: 0; resize: none; border: 0; background: none; outline: none; font: 400 16px/1.4 var(--ui); padding: 9px 2px; max-height: 120px; }
+.ask textarea::placeholder { color: var(--ink-3); }
+.send { flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--ink); color: var(--bg); display: grid; place-items: center; }
+.pagebox { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 16px; font-family: var(--reading); font-size: 15px; line-height: 1.55; color: var(--ink-2); }
+.pagebox .pn { font: 500 11px var(--mono); text-align: right; margin-bottom: 8px; }
+</style>
+</head>
+<body data-tab="chat">
+<header class="top">
+  <a class="wordmark" href="home.html" aria-label="G and D">G&amp;D</a>
+  <span class="grow"></span>
+  <span class="pill cookie" title="Cookies left today"><span class="ring" style="--p:60%"></span>9</span>
+  <button class="icon-btn" aria-label="New chat"><span class="ms">edit_square</span></button>
+</header>
+
+<main class="page">
+  <p class="q">Why does the heart beat faster during exercise?</p>
+  <article>
+    <div class="meta"><i></i>From your files · 3 sources · Detailed</div>
+    <div class="prose">
+      <p>Your muscles need more oxygen, Ada, so the body raises cardiac output. The quickest lever is heart rate: <strong>sympathetic activity speeds up the SA node</strong> while vagal tone is withdrawn <button class="cite" data-sheet="src" data-fill='{"#sd":"Cardiovascular physiology.pdf","#sp":"Page 41 · your upload","#pn":"41"}'>CV phys · p.41</button></p>
+      <p>Stroke volume rises too. More venous return stretches the ventricle, and by the Frank–Starling mechanism it contracts harder <button class="cite" data-sheet="src" data-fill='{"#sd":"Cardiovascular physiology.pdf","#sp":"Page 44 · your upload","#pn":"44"}'>CV phys · p.44</button></p>
+      <h3>What examiners look for</h3>
+      <p>Name both levers: heart rate and stroke volume. Then say which one dominates at higher intensities <button class="cite" data-sheet="src" data-fill='{"#sd":"Human physiology (shared library)","#sp":"Chapter 12 · built-in textbook","#pn":"12"}'>Human physiology · ch.12</button></p>
+    </div>
+    <div class="acts">
+      <button><span class="ms">content_copy</span>Copy</button>
+      <button><span class="ms">volume_up</span>Read aloud</button>
+      <button data-sheet="elsewhere"><span class="ms">ios_share</span>Continue elsewhere</button>
+    </div>
+  </article>
+  <div class="chips" aria-label="Next steps">
+    <button class="chip"><span class="ms">quiz</span>Practise this</button>
+    <button class="chip">Explain Frank–Starling</button>
+    <button class="chip">Make a Last Minute note</button>
+  </div>
+</main>
+
+<div class="composer">
+  <div class="seg" role="group" aria-label="Answer style">
+    <button aria-pressed="false">Simplified</button>
+    <button aria-pressed="true">Detailed</button>
+    <button aria-pressed="false">Detailed+</button>
+    <button aria-pressed="false">Story</button>
+  </div>
+  <div class="ask">
+    <button class="scope" data-sheet="scope"><span class="ms" style="font-size:18px">folder</span>My files</button>
+    <textarea rows="1" placeholder="Ask your notes…" aria-label="Your question"></textarea>
+    <button class="send" aria-label="Send"><span class="ms">arrow_upward</span></button>
+  </div>
+</div>
+
+<section class="sheet" id="src" role="dialog" aria-modal="true" aria-labelledby="sd">
+  <div class="grab"></div>
+  <div class="split"><div><b id="sd" style="display:block">Cardiovascular physiology.pdf</b><span class="muted" id="sp" style="font-size:13px">Page 41</span></div><button class="icon-btn" data-close aria-label="Close"><span class="ms">close</span></button></div>
+  <div class="pagebox" style="margin-top:12px"><div class="pn" id="pn">41</div>During exercise, <mark>increased sympathetic discharge and reduced vagal tone raise the firing rate of the sinoatrial node</mark>, so heart rate climbs within seconds of starting.</div>
+  <div class="row-btns" style="margin-top:14px"><button class="btn soft"><span class="ms">quiz</span>Practise this</button><button class="btn primary"><span class="ms">open_in_new</span>Open page</button></div>
+</section>
+
+<section class="sheet" id="scope" role="dialog" aria-modal="true" aria-label="Where answers come from">
+  <div class="grab"></div>
+  <div class="split"><b>Answer from</b><button class="icon-btn" data-close aria-label="Close"><span class="ms">close</span></button></div>
+  <div class="list" style="margin-top:8px" data-choice>
+    <button class="item" aria-pressed="true"><span class="lead"><span class="ms">folder</span></span><span class="body"><b>My files only</b><span>Only your uploads and the shared library</span></span><span class="ms" style="color:var(--accent)">check</span></button>
+    <button class="item"><span class="lead"><span class="ms">join</span></span><span class="body"><b>Files + general</b><span>Your files first, filled in with general knowledge</span></span></button>
+    <button class="item"><span class="lead"><span class="ms">public</span></span><span class="body"><b>General knowledge</b><span>No files. Answers are not cited.</span></span></button>
+  </div>
+</section>
+
+<section class="sheet" id="elsewhere" role="dialog" aria-modal="true" aria-label="Continue elsewhere">
+  <div class="grab"></div>
+  <div class="split"><b>Continue elsewhere</b><button class="icon-btn" data-close aria-label="Close"><span class="ms">close</span></button></div>
+  <p class="muted" style="margin:4px 0 12px">Copy this to paste into another AI. Your work is yours.</p>
+  <div class="list">
+    <button class="item"><span class="lead"><span class="ms">forum</span></span><span class="body"><b>Whole conversation</b><span>Every question and answer, in order</span></span></button>
+    <button class="item"><span class="lead"><span class="ms">school</span></span><span class="body"><b>Explainer prompt</b><span>Asks another AI to teach the last answer</span></span></button>
+  </div>
+</section>
+</body>
+</html>

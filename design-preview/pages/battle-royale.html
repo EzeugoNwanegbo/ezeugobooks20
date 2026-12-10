@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Battle Royale</title>
+<link rel="stylesheet" href="../system/gd.css">
+<script src="../system/gd.js"></script>
+<style>
+.who { display: flex; gap: 12px; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; padding: 2px 16px; }
+.who button { flex: none; width: 72px; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; }
+.who .avatar { width: 56px; height: 56px; font-size: 16px; transition: box-shadow 160ms var(--ease-out); }
+.who button[aria-pressed="true"] .avatar { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--accent); }
+.sticky { flex: none; padding: 10px 16px calc(var(--sab) + 10px); background: var(--bg); border-top: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="icon-btn" href="battles.html" aria-label="Back"><span class="ms">arrow_back</span></a>
+  <h1>Battle Royale</h1>
+</header>
+<main class="page">
+  <p class="lede" style="margin:0">Study against someone, head to head. Same questions, from the same file.</p>
+
+  <div>
+    <h2 class="section-h" style="margin-bottom:12px">Pick a friend</h2>
+    <div class="who" data-choice>
+      <button aria-pressed="true"><span class="avatar">TM</span>tobi_m</button>
+      <button aria-pressed="false"><span class="avatar">CE</span>chi.eze</button>
+      <button aria-pressed="false"><span class="avatar">FA</span>fola</button>
+      <a href="friends.html" style="flex:none;width:72px;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12.5px;font-weight:600;text-decoration:none"><span class="avatar" style="width:56px;height:56px;border:1.5px dashed var(--line);background:none"><span class="ms">add</span></span>Add</a>
+    </div>
+  </div>
+
+  <div class="panel stack">
+    <h2 class="section-h">Match settings</h2>
+    <label class="field"><span>Which file</span><select class="select"><option>Cardiovascular physiology.pdf</option><option>Renal Lecture 4</option></select></label>
+    <div class="field"><span>Scope</span><div class="seg"><button aria-pressed="true">The whole file</button><button>A specific topic</button></div></div>
+    <label class="field"><span>Topic</span><input class="input" placeholder="e.g. Cranial nerves, Consideration in contract law…"></label>
+    <div class="field"><span>Format</span><div class="seg"><button aria-pressed="true">Recall</button><button>Applied</button></div></div>
+  </div>
+</main>
+<div class="sticky"><button class="btn accent block"><span class="ms">send</span>Send challenge</button></div>
+</body>
+</html>

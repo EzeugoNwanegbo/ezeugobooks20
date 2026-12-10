@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Let's make this yours</title>
+<link rel="stylesheet" href="../system/gd.css">
+<script src="../system/gd.js"></script>
+<style>
+.wrap { flex: 1; overflow-y: auto; padding: calc(var(--sat) + 12px) 20px 20px; }
+.wrap > * { max-width: 440px; margin-inline: auto; }
+h1 { font-size: 30px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.08; margin-top: 28px; text-wrap: balance; }
+.disc { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.disc button { text-align: left; padding: 14px; border-radius: var(--r); border: 1px solid var(--line); background: var(--surface); min-height: 88px; display: flex; flex-direction: column; justify-content: space-between; transition: transform 160ms var(--ease-out); }
+.disc button:active { transform: scale(0.98); }
+.disc button[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.disc .ms { color: var(--accent); }
+.disc b { font-size: 15px; }
+.foot { flex: none; padding: 10px 20px calc(var(--sab) + 12px); border-top: 1px solid var(--line); background: var(--bg); }
+.foot > * { max-width: 440px; margin-inline: auto; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="split"><span class="wordmark">G&amp;D</span><span class="muted" style="font-size:13px">Step 1 of 2</span></div>
+  <div class="steps" style="margin-top:12px" aria-label="Your setup progress"><i class="on"></i><i></i></div>
+  <h1>Let's make this yours.</h1>
+  <p class="lede">Tell us what to call you and what you're studying.</p>
+
+  <form class="stack" style="margin-top:24px">
+    <label class="field"><span>Your name</span><input class="input" placeholder="What should we call you?" autocomplete="given-name"></label>
+    <label class="field"><span>Course or field of study</span><input class="input" placeholder="e.g. Nursing, Engineering, Accounting"><small>Every course has a place here.</small></label>
+  </form>
+</div>
+<div class="foot"><a class="btn primary block" href="chat.html">Continue<span class="ms">arrow_forward</span></a></div>
+</body>
+</html>

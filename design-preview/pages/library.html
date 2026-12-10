@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Library</title>
+<link rel="stylesheet" href="../system/gd.css">
+<script src="../system/gd.js"></script>
+<style>
+.folders { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.folder { text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; min-height: 92px; display: flex; flex-direction: column; justify-content: space-between; transition: transform 160ms var(--ease-out); }
+.folder:active { transform: scale(0.98); }
+.folder .ms { color: var(--accent); }
+.folder b { display: block; font-size: 15px; font-weight: 600; margin-top: 10px; }
+.folder span.c { font-size: 13px; color: var(--ink-2); }
+.ocr { display: flex; align-items: center; gap: 10px; }
+.ocr .bar { flex: 1; }
+.fab { position: absolute; right: 16px; bottom: calc(var(--sab) + 84px); height: 52px; padding: 0 20px 0 16px; border-radius: 16px; background: var(--ink); color: var(--bg); display: inline-flex; align-items: center; gap: 8px; font-weight: 600; box-shadow: 0 8px 24px -8px rgba(0,0,0,0.4); z-index: 5; transition: transform 160ms var(--ease-out); }
+.fab:active { transform: scale(0.96); }
+.sel { width: 24px; height: 24px; border-radius: 7px; border: 2px solid var(--line); display: grid; place-items: center; flex: none; }
+.sel.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.sel .ms { font-size: 16px; }
+</style>
+</head>
+<body data-tab="library">
+<header class="top">
+  <h1>Library</h1>
+  <span class="grow"></span>
+  <button class="icon-btn" aria-label="New folder"><span class="ms">create_new_folder</span></button>
+  <button class="icon-btn" aria-label="Select documents"><span class="ms">checklist</span></button>
+</header>
+
+<main class="page" style="padding-bottom:96px">
+  <label class="search"><span class="ms">search</span><input class="input" placeholder="Search documents and folders…" aria-label="Search documents and folders"></label>
+
+  <div class="chips" data-choice>
+    <button class="chip" aria-pressed="true">All</button>
+    <button class="chip" aria-pressed="false">My uploads</button>
+    <button class="chip" aria-pressed="false">Built-in textbooks</button>
+    <button class="chip" aria-pressed="false">Handwritten</button>
+  </div>
+
+  <div>
+    <h2 class="section-h" style="margin-bottom:10px">Folders <button>See all</button></h2>
+    <div class="folders">
+      <button class="folder"><span class="ms fill">folder</span><span><b>Cardiovascular</b><span class="c num">6 documents</span></span></button>
+      <button class="folder"><span class="ms fill">folder</span><span><b>Renal</b><span class="c num">4 documents</span></span></button>
+      <button class="folder"><span class="ms fill">folder</span><span><b>Neuro</b><span class="c num">3 documents</span></span></button>
+      <button class="folder"><span class="ms">inventory_2</span><span><b>Uncategorised</b><span class="c num">2 documents</span></span></button>
+    </div>
+  </div>
+
+  <div>
+    <h2 class="section-h" style="margin-bottom:10px">Recent</h2>
+    <div class="list">
+      <div class="item"><span class="lead"><span class="ms">picture_as_pdf</span></span><span class="body"><b>Cardiovascular physiology.pdf</b><span class="num">212 pages · Cardiovascular</span></span><span class="sel on" aria-label="Used for answers"><span class="ms">check</span></span></div>
+      <div class="item"><span class="lead"><span class="ms">slideshow</span></span><span class="body"><b>Renal Lecture 4 — Glomerular disease</b><span class="num">38 slides · Renal</span></span><span class="sel on"><span class="ms">check</span></span></div>
+      <div class="item"><span class="lead"><span class="ms">photo_camera</span></span><span class="body"><b>Ward notes (photos)</b><span class="ocr"><span class="num">Reading handwriting · 7 of 12</span></span></span><span class="badge accent num">58%</span></div>
+      <div class="item"><span class="lead"><span class="ms">menu_book</span></span><span class="body"><b>Human physiology</b><span>Built-in textbook · shared library</span></span><span class="sel"></span></div>
+    </div>
+    <p class="muted" style="font-size:13px;margin:8px 4px 0">Ticked files are what G&amp;D answers from.</p>
+  </div>
+</main>
+
+<button class="fab" data-sheet="upload"><span class="ms">upload</span>Upload</button>
+
+<section class="sheet" id="upload" role="dialog" aria-modal="true" aria-label="Upload">
+  <div class="grab"></div>
+  <div class="split"><b>Add to your library</b><button class="icon-btn" data-close aria-label="Close"><span class="ms">close</span></button></div>
+  <div class="list" style="margin-top:8px">
+    <button class="item"><span class="lead"><span class="ms">description</span></span><span class="body"><b>PDF or slides</b><span>Scanned PDFs are read automatically</span></span></button>
+    <button class="item"><span class="lead"><span class="ms">photo_camera</span></span><span class="body"><b>Photograph your notes</b><span>Handwriting is read page by page</span></span></button>
+    <button class="item"><span class="lead"><span class="ms">image</span></span><span class="body"><b>From your photos</b><span>Pick images you already have</span></span></button>
+  </div>
+  <label class="field" style="margin-top:16px"><span>Save to folder</span>
+    <select class="select"><option>Cardiovascular</option><option>Renal</option><option>Neuro</option><option>Uncategorised</option><option>+ New folder…</option></select>
+  </label>
+</section>
+</body>
+</html>

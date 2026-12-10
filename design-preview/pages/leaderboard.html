@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Leaderboard</title>
+<link rel="stylesheet" href="../system/gd.css">
+<script src="../system/gd.js"></script>
+<style>
+.you { display: flex; align-items: center; gap: 14px; }
+.you .rank { font-size: 40px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; line-height: 1; }
+.pos { width: 28px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink-2); flex: none; }
+.item.me { background: var(--surface-2); }
+.pts { font-weight: 700; font-variant-numeric: tabular-nums; flex: none; }
+</style>
+</head>
+<body data-tab="more">
+<header class="top">
+  <a class="icon-btn" href="more.html" aria-label="Back"><span class="ms">arrow_back</span></a>
+  <h1>Leaderboard</h1>
+</header>
+<main class="page">
+  <div class="seg" role="group" aria-label="Scope"><button aria-pressed="true">University of Lagos</button><button aria-pressed="false">Everyone</button></div>
+
+  <div class="panel you">
+    <span class="rank">#4</span>
+    <span style="flex:1"><b style="display:block">Where you stand</b><span class="muted" style="font-size:14px">Scholar Corporal · 1,240 points</span><div class="bar" style="margin-top:8px"><i style="width:72%"></i></div><span class="muted num" style="font-size:12.5px">160 points to Scholar Captain</span></span>
+  </div>
+
+  <div>
+    <h2 class="section-h" style="margin-bottom:10px">This week</h2>
+    <div class="list">
+      <div class="item"><span class="pos">1</span><span class="avatar">TM</span><span class="body"><b>tobi_m</b><span>Knowledge Sergeant</span></span><span class="pts">1,610</span></div>
+      <div class="item"><span class="pos">2</span><span class="avatar">CE</span><span class="body"><b>chi.eze</b><span>Scholar Captain</span></span><span class="pts">1,455</span></div>
+      <div class="item"><span class="pos">3</span><span class="avatar">FA</span><span class="body"><b>fola</b><span>Scholar Corporal</span></span><span class="pts">1,300</span></div>
+      <div class="item me"><span class="pos">4</span><span class="avatar">AO</span><span class="body"><b>You</b><span>Scholar Corporal</span></span><span class="pts">1,240</span></div>
+      <div class="item"><span class="pos">5</span><span class="avatar">KD</span><span class="body"><b>kdaniel</b><span>Academic Scout</span></span><span class="pts">980</span></div>
+    </div>
+    <p class="muted" style="font-size:12.5px;margin:8px 4px 0">Sample names for the preview.</p>
+  </div>
+</main>
+</body>
+</html>

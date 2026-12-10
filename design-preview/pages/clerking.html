@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Patient clerking</title>
+<link rel="stylesheet" href="../system/gd.css">
+<script src="../system/gd.js"></script>
+<style>
+.sections { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; padding-inline: 16px; }
+.sections > span { flex: none; height: 30px; padding: 0 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; background: var(--surface); border: 1px solid var(--line); color: var(--ink-2); }
+.sections > span.done { color: var(--good); border-color: transparent; background: var(--good-wash); }
+.sections > span.now { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.prompt { font-family: var(--reading); font-size: 21px; line-height: 1.4; text-wrap: balance; }
+html.dark .prompt { font-size: 19px; }
+.transcript { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; min-height: 110px; font-size: 16px; }
+.transcript small { display: block; font-size: 12.5px; color: var(--ink-2); margin-bottom: 6px; }
+.mic { width: 84px; height: 84px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; margin: 0 auto; position: relative; transition: transform 160ms var(--ease-out); }
+.mic .ms { font-size: 34px; }
+.mic:active { transform: scale(0.95); }
+.mic.live::before { content: ""; position: absolute; inset: -8px; border-radius: 50%; border: 2px solid var(--accent); opacity: 0.4; animation: pulse 1.6s var(--ease-out) infinite; }
+@keyframes pulse { from { transform: scale(0.92); opacity: 0.5; } to { transform: scale(1.12); opacity: 0; } }
+.miclabel { text-align: center; font-size: 14px; font-weight: 600; margin-top: 10px; }
+.foot { flex: none; padding: 10px 16px calc(var(--sab) + 10px); background: var(--bg); border-top: 1px solid var(--line); display: flex; gap: 8px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="icon-btn" href="more.html" aria-label="Back"><span class="ms">arrow_back</span></a>
+  <h1>Patient clerking</h1>
+  <span class="grow"></span>
+  <button class="pill" data-sheet="lang" aria-label="Speech language">EN-NG<span class="ms" style="font-size:16px">expand_more</span></button>
+  <span style="width:8px"></span>
+</header>
+<main class="page">
+  <div class="sections" aria-label="Clerking sections">
+    <span class="done"><span class="ms" style="font-size:15px">check</span>Biodata</span>
+    <span class="done"><span class="ms" style="font-size:15px">check</span>Presenting complaint</span>
+    <span class="now">History of PC</span>
+    <span>Past medical</span><span>Drug</span><span>Family</span><span>Social</span><span>Systems</span><span>Summary</span>
+  </div>
+
+  <div>
+    <div class="split" style="margin-bottom:8px"><span class="muted num" style="font-size:13px">Question 3 of 6</span><button class="btn sm soft"><span class="ms">volume_up</span>Hear question</button></div>
+    <p class="prompt">When did the chest pain start, and what were you doing at the time?</p>
+  </div>
+
+  <div class="transcript" aria-live="polite"><small>Patient's words</small>It started two days ago when I was climbing the stairs at work… it felt tight, like pressure.</div>
+
+  <div>
+    <button class="mic live" id="mic" aria-label="Stop listening"><span class="ms fill">mic</span></button>
+    <p class="miclabel" id="ml">Listening… tap to stop</p>
+  </div>
+  <div class="note"><span class="ms">edit_note</span><span>Microphone not working? You can type the answer instead.</span></div>
+</main>
+<div class="foot">
+  <button class="btn soft" style="flex:1">Skip</button>
+  <button class="btn primary" style="flex:2">Next question<span class="ms">arrow_forward</span></button>
+</div>
+
+<section class="sheet" id="lang" role="dialog" aria-modal="true" aria-label="Speech language">
+  <div class="grab"></div>
+  <div class="split"><b>Speech language</b><button class="icon-btn" data-close aria-label="Close"><span class="ms">close</span></button></div>
+  <div class="list" style="margin-top:8px" data-choice>
+    <button class="item" aria-pressed="true"><span class="body"><b>English (Nigeria)</b></span><span class="ms" style="color:var(--accent)">check</span></button>
+    <button class="item"><span class="body"><b>English (UK)</b></span></button>
+    <button class="item"><span class="body"><b>English (US)</b></span></button>
+  </div>
+</section>
+<script>
+const mic = document.getElementById('mic'), ml = document.getElementById('ml');
+mic.onclick = () => { const on = mic.classList.toggle('live'); ml.textContent = on ? 'Listening… tap to stop' : 'Tap to speak the answer'; mic.setAttribute('aria-label', on ? 'Stop listening' : 'Speak answer'); };
+</script>
+</body>
+</html>

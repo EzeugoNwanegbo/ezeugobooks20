@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Practice · results</title>
+<link rel="stylesheet" href="../system/gd.css">
+<script src="../system/gd.js"></script>
+<style>
+.score { display: flex; align-items: baseline; gap: 8px; }
+.score b { font-size: 56px; font-weight: 700; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+.score span { font-size: 20px; color: var(--ink-2); }
+.facts { display: flex; gap: 20px; margin-top: 12px; color: var(--ink-2); font-size: 14px; }
+.facts b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.r .lead.ok { background: var(--good-wash); color: var(--good); }
+.r .lead.no { background: var(--bad-wash); color: var(--bad); }
+.sticky { flex: none; padding: 10px 16px calc(var(--sab) + 10px); background: var(--bg); border-top: 1px solid var(--line); display: flex; gap: 8px; }
+.sticky .btn { flex: 1; }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="icon-btn" href="practice-setup.html" aria-label="Back to practice"><span class="ms">arrow_back</span></a>
+  <h1>Quiz complete</h1>
+</header>
+
+<main class="page">
+  <div>
+    <div class="score"><b>8</b><span>/ 10</span></div>
+    <div class="facts"><span><b>6:48</b> time</span><span><b>+40</b> points</span><span>Session saved</span></div>
+  </div>
+
+  <div class="note"><span class="ms">tips_and_updates</span><span><b>Coach notes.</b> You're solid on the nervous control of heart rate. Both misses were about stroke volume — try one more set on Frank–Starling.</span></div>
+
+  <div>
+    <h2 class="section-h" style="margin-bottom:10px">Review answers <button>Show all</button></h2>
+    <div class="list">
+      <button class="item r"><span class="lead no"><span class="ms">close</span></span><span class="body"><b>What happens to end-diastolic volume when…</b><span>Your answer: C · Correct: A</span></span><span class="ms trail">chevron_right</span></button>
+      <button class="item r"><span class="lead no"><span class="ms">close</span></span><span class="body"><b>Frank–Starling: a larger stretch leads to…</b><span>Your answer: D · Correct: B</span></span><span class="ms trail">chevron_right</span></button>
+      <button class="item r"><span class="lead ok"><span class="ms">check</span></span><span class="body"><b>Within seconds of starting exercise…</b><span>Correct · B</span></span><span class="ms trail">chevron_right</span></button>
+    </div>
+  </div>
+
+  <a class="panel" href="battle-royale.html" style="display:flex;gap:12px;align-items:center;text-decoration:none">
+    <span class="avatar"><span class="ms">swords</span></span>
+    <span style="flex:1"><b style="display:block">Challenge a friend</b><span class="muted" style="font-size:14px">Send them this exact set, head to head.</span></span>
+    <span class="ms muted">chevron_right</span>
+  </a>
+</main>
+
+<div class="sticky">
+  <a class="btn soft" href="practice-setup.html">Done</a>
+  <a class="btn primary" href="practice-question.html"><span class="ms">replay</span>Practise misses</a>
+</div>
+</body>
+</html>

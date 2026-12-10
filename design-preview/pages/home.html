@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>G&amp;D — less searching, more clarity</title>
+<link rel="stylesheet" href="../system/gd.css">
+<script src="../system/gd.js"></script>
+<style>
+body { overflow-y: auto; display: block; height: auto; min-height: 100dvh; }
+.nav { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; padding: calc(var(--sat) + 10px) 16px 10px; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.nav .wordmark { font-size: 26px; }
+.hero { padding: 28px 20px 8px; }
+.hero h1 { font-size: clamp(40px, 12vw, 64px); font-weight: 700; letter-spacing: -0.035em; line-height: 0.98; text-wrap: balance; }
+.hero p { font-size: 18px; color: var(--ink-2); margin-top: 14px; max-width: 32ch; text-wrap: pretty; }
+.cta { display: grid; gap: 10px; margin-top: 24px; }
+.g { width: 20px; height: 20px; }
+
+/* Live demo: the product's claim, shown not told */
+.demo { margin: 32px 16px 0; background: var(--surface); border-radius: 20px; box-shadow: var(--shadow); overflow: hidden; }
+.demo .tabs2 { display: flex; gap: 2px; padding: 4px; margin: 12px 12px 0; background: var(--surface-2); border-radius: 12px; }
+.demo .tabs2 button { flex: 1; min-height: 38px; border-radius: 9px; font-size: 13.5px; font-weight: 600; color: var(--ink-2); }
+.demo .tabs2 button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+.demo .file { display: flex; align-items: center; gap: 8px; margin: 14px 16px 0; font-size: 13px; color: var(--ink-2); }
+.demo .file .ms { color: var(--accent); font-size: 18px; }
+.demo .dq { margin: 12px 16px 0 auto; max-width: 86%; width: fit-content; background: var(--ink); color: var(--bg); padding: 10px 14px; border-radius: 16px 16px 4px 16px; font-size: 14.5px; font-weight: 500; }
+.demo .da { padding: 14px 16px 18px; font-family: var(--reading); font-size: 16.5px; line-height: 1.55; }
+html.dark .demo .da { font-size: 15.5px; }
+.demo .da li { margin-top: 6px; }
+.demo .da ul { padding-left: 18px; }
+.demo .da li::marker { color: var(--accent); }
+.fade { animation: fade 320ms var(--ease-out); }
+@keyframes fade { from { opacity: 0; transform: translateY(6px); } }
+
+.feat { padding: 44px 20px 0; }
+.feat h2 { font-size: 28px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.1; text-wrap: balance; }
+.feat p { color: var(--ink-2); font-size: 16px; margin-top: 10px; max-width: 40ch; }
+.loop { display: flex; gap: 8px; margin-top: 18px; flex-wrap: wrap; }
+.loop span { height: 40px; padding: 0 16px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.loop .ms { color: var(--accent); }
+.end { margin: 48px 16px 0; padding: 28px 20px; border-radius: 20px; background: var(--ink); color: var(--bg); }
+.end h2 { font-size: 28px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.1; }
+.end .btn { background: var(--bg); color: var(--ink); margin-top: 18px; }
+footer.legal { padding: 28px 20px calc(var(--sab) + 28px); display: flex; gap: 18px; font-size: 13.5px; color: var(--ink-2); }
+footer.legal a { text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; }
+@media (min-width: 720px) { .hero, .feat { max-width: 680px; margin-inline: auto; } .demo, .end { max-width: 640px; margin-inline: auto; } }
+</style>
+</head>
+<body>
+<header class="nav">
+  <a class="wordmark" href="home.html" aria-label="G and D home">G&amp;D</a>
+  <span style="flex:1"></span>
+  <button class="icon-btn" aria-label="Switch light or dark" onclick="gdToggleTheme()"><span class="ms">contrast</span></button>
+  <a class="btn sm soft" href="auth.html">Sign in</a>
+</header>
+
+<section class="hero">
+  <h1>Less searching, more clarity.</h1>
+  <p>Ask about your own lecture notes and get answers that point to the page they came from.</p>
+  <div class="cta">
+    <a class="btn primary block" href="onboarding.html"><svg class="g" viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62Z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18Z"/><path fill="#FBBC05" d="M3.97 10.72a5.4 5.4 0 0 1 0-3.44V4.95H.96a9 9 0 0 0 0 8.1l3.01-2.33Z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58Z"/></svg>Get started with Google</a>
+    <a class="btn ghost block" href="chat.html">Try it without an account</a>
+  </div>
+</section>
+
+<section class="demo" aria-label="Choose a study preview">
+  <div class="tabs2" role="group">
+    <button aria-pressed="true" data-d="med">Human physiology</button>
+    <button aria-pressed="false" data-d="law">Contract law</button>
+  </div>
+  <div id="demo"></div>
+</section>
+
+<section class="feat">
+  <h2>A home for your material.</h2>
+  <p>Keep textbooks, lecture slides and notes together in a library that makes sense to you. Photograph handwritten pages and G&amp;D reads them too.</p>
+</section>
+<section class="feat">
+  <h2>Go straight to the question.</h2>
+  <p>Ask a question. Connect the dots. Every answer shows where it came from, so you can check it against your own notes.</p>
+</section>
+<section class="feat">
+  <h2>Learn. Practise. Repeat.</h2>
+  <p>Turn any file into practice questions, then squeeze it into a Last Minute note before the exam.</p>
+  <div class="loop"><span><span class="ms">chat_bubble</span>Ask</span><span><span class="ms">quiz</span>Practise</span><span><span class="ms">bolt</span>Revise</span></div>
+</section>
+
+<section class="end">
+  <h2>Turn clarity into confidence.</h2>
+  <a class="btn block" href="onboarding.html">Start your workspace<span class="ms">arrow_forward</span></a>
+</section>
+
+<footer class="legal"><a href="privacy.html">Privacy</a><a href="delete-account.html">Delete account</a></footer>
+
+<script>
+const D = {
+  med: { file: 'Cardiovascular physiology.pdf · Exercise response', q: 'Why does the heart beat faster during exercise?',
+    a: '<ul><li>Muscles need more oxygen, so cardiac output must rise.</li><li><b>Heart rate rises</b>: sympathetic activity makes the heart beat faster. <span class="cite">p.41</span></li><li><b>More blood reaches muscles</b> as stroke volume climbs too. <span class="cite">p.44</span></li></ul>' },
+  law: { file: 'Foundations of contract law.pdf · Agreement', q: 'What is the difference between an offer and an invitation to treat?',
+    a: '<ul><li><b>An offer can be accepted</b> — acceptance may create a binding agreement. <span class="cite">p.12</span></li><li><b>An invitation starts negotiation</b>; it invites offers rather than making one. <span class="cite">p.14</span></li><li>A shop display is a common example. <span class="cite">p.15</span></li></ul>' }
+};
+const box = document.getElementById('demo');
+function show(k) {
+  const d = D[k];
+  box.innerHTML = `<div class="fade"><div class="file"><span class="ms">description</span>${d.file}</div><p class="dq">${d.q}</p><div class="da">${d.a}</div></div>`;
+  document.documentElement.dataset.discipline = k === 'law' ? 'law' : 'medicine';
+}
+document.querySelectorAll('[data-d]').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('[data-d]').forEach(x => x.setAttribute('aria-pressed', x === b)); show(b.dataset.d);
+}));
+show('med');
+</script>
+</body>
+</html>

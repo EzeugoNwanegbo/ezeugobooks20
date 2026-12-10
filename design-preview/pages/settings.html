@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Settings</title>
+<link rel="stylesheet" href="../system/gd.css">
+<script src="../system/gd.js"></script>
+</head>
+<body data-tab="more">
+<header class="top">
+  <a class="icon-btn" href="more.html" aria-label="Back"><span class="ms">arrow_back</span></a>
+  <h1>Make G&amp;D yours</h1>
+</header>
+<main class="page">
+  <section class="stack">
+    <h2 class="section-h">Your study profile</h2>
+    <label class="field"><span>Name</span><input class="input" value="Ada Okafor" placeholder="Your full name"></label>
+    <label class="field"><span>What you study</span><input class="input" value="Medicine" placeholder="e.g. Nursing, Accounting, Law"></label>
+    <label class="field"><span>School or university</span><input class="input" value="University of Lagos" placeholder="Where you study"></label>
+    <div class="field"><span>Level</span>
+      <div class="chips" data-choice><button class="chip">Year 1</button><button class="chip">Year 2</button><button class="chip" aria-pressed="true">Year 3</button><button class="chip">Year 4</button><button class="chip">Year 5+</button></div>
+    </div>
+    <div class="field"><span>Exam format</span>
+      <div class="seg"><button aria-pressed="true">MCQ</button><button>OSCE</button><button>Essay</button><button>Problem</button></div>
+    </div>
+  </section>
+
+  <section class="stack">
+    <h2 class="section-h">How G&amp;D answers</h2>
+    <div class="field"><span>Explanation style</span>
+      <div class="seg"><button>Simplified</button><button aria-pressed="true">Detailed</button><button>Story</button></div>
+      <small>Your default. You can still switch on any question.</small>
+    </div>
+  </section>
+
+  <section class="stack">
+    <h2 class="section-h">Appearance</h2>
+    <div class="list">
+      <div class="item"><span class="lead"><span class="ms">contrast</span></span><span class="body"><b>Dark mode</b><span>Or follow your phone</span></span><button class="toggle" data-theme-switch role="switch" aria-checked="false" aria-label="Dark mode" onclick="gdToggleTheme()"></button></div>
+      <div class="item"><span class="lead"><span class="ms">smartphone</span></span><span class="body"><b>Match phone setting</b></span><button class="toggle" role="switch" aria-checked="true" aria-label="Match phone setting"></button></div>
+    </div>
+  </section>
+
+  <section class="stack">
+    <h2 class="section-h">Your progress</h2>
+    <div class="list">
+      <div class="item"><span class="body"><b>Streak</b></span><span class="trail num">6 days</span></div>
+      <div class="item"><span class="body"><b>Daily uploads</b></span><span class="trail num">2 of 5 used</span></div>
+    </div>
+  </section>
+
+  <section class="stack">
+    <h2 class="section-h">Account</h2>
+    <div class="list">
+      <a class="item" href="privacy.html"><span class="body"><b>Privacy</b></span><span class="ms trail">chevron_right</span></a>
+      <a class="item" href="delete-account.html"><span class="body"><b style="color:var(--bad)">Delete account</b></span><span class="ms trail">chevron_right</span></a>
+    </div>
+  </section>
+  <button class="btn primary block">Save changes</button>
+</main>
+</body>
+</html>

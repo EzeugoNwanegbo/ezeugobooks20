@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Friends</title>
+<link rel="stylesheet" href="../system/gd.css">
+<script src="../system/gd.js"></script>
+</head>
+<body data-tab="more">
+<header class="top">
+  <a class="icon-btn" href="more.html" aria-label="Back"><span class="ms">arrow_back</span></a>
+  <h1>Study with friends</h1>
+  <span class="grow"></span>
+  <button class="icon-btn" data-sheet="add" aria-label="Add a friend"><span class="ms">person_add</span></button>
+</header>
+<main class="page">
+  <div class="panel">
+    <div class="split"><span><span class="muted" style="font-size:13px">Your handle</span><b style="display:block;font-size:18px">@ada_okafor</b></span><button class="btn sm soft">Change</button></div>
+    <div class="split" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><span><b style="display:block;font-size:15px">Findable by handle</b><span class="muted" style="font-size:13px">Classmates can add you</span></span><button class="toggle" role="switch" aria-checked="true" aria-label="Findable by handle"></button></div>
+  </div>
+
+  <div>
+    <h2 class="section-h" style="margin-bottom:10px">Friends · 3</h2>
+    <div class="list">
+      <div class="item"><span class="avatar">TM</span><span class="body"><b>tobi_m</b><span>Knowledge Sergeant</span></span><a class="btn sm soft" href="battle-royale.html"><span class="ms">swords</span>Challenge</a></div>
+      <div class="item"><span class="avatar">CE</span><span class="body"><b>chi.eze</b><span>Scholar Captain</span></span><a class="btn sm soft" href="battle-royale.html"><span class="ms">swords</span>Challenge</a></div>
+      <div class="item"><span class="avatar">FA</span><span class="body"><b>fola</b><span>Scholar Corporal</span></span><a class="btn sm soft" href="battle-royale.html"><span class="ms">swords</span>Challenge</a></div>
+    </div>
+  </div>
+  <a class="btn ghost block" href="battles.html"><span class="ms">history</span>Your battles</a>
+</main>
+
+<section class="sheet" id="add" role="dialog" aria-modal="true" aria-label="Add a friend">
+  <div class="grab"></div>
+  <div class="split"><b>Add a classmate</b><button class="icon-btn" data-close aria-label="Close"><span class="ms">close</span></button></div>
+  <p class="muted" style="margin:2px 0 12px;font-size:14px">Add a classmate by their handle, then challenge them to a set.</p>
+  <label class="search"><span class="ms">alternate_email</span><input class="input" placeholder="pick_a_handle" aria-label="Their handle" autocapitalize="off"></label>
+  <button class="btn primary block" style="margin-top:12px">Send request</button>
+</section>
+</body>
+</html>

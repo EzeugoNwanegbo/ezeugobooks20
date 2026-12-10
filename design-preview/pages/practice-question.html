@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Practice · question</title>
+<link rel="stylesheet" href="../system/gd.css">
+<script src="../system/gd.js"></script>
+<style>
+.stem { font-family: var(--reading); font-size: 19px; line-height: 1.5; text-wrap: pretty; }
+html.dark .stem { font-size: 17px; }
+.opts { display: grid; gap: 10px; }
+.opt { display: flex; gap: 12px; align-items: flex-start; text-align: left; padding: 14px; min-height: 56px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--line); font-size: 15.5px; transition: transform 160ms var(--ease-out), border-color 160ms var(--ease-out), background-color 160ms var(--ease-out); }
+.opt:active { transform: scale(0.985); }
+.opt .k { width: 28px; height: 28px; border-radius: 8px; background: var(--surface-2); display: grid; place-items: center; font-weight: 700; font-size: 13px; flex: none; }
+.opt.right { border-color: var(--good); background: var(--good-wash); }
+.opt.right .k { background: var(--good); color: #fff; }
+.opt.wrong { border-color: var(--bad); background: var(--bad-wash); }
+.opt.wrong .k { background: var(--bad); color: #fff; }
+.explain { display: none; border-radius: var(--r); background: var(--surface); padding: 16px; }
+.answered .explain { display: block; animation: rise 260ms var(--ease-out); }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+.foot { flex: none; padding: 10px 16px calc(var(--sab) + 10px); background: var(--bg); border-top: 1px solid var(--line); display: flex; gap: 8px; }
+.foot .btn { flex: 1; }
+.timer { font: 500 13px var(--mono); }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="icon-btn" href="practice-setup.html" aria-label="End session"><span class="ms">close</span></a>
+  <div style="flex:1;margin:0 8px"><div class="steps" aria-label="Question 4 of 10"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+  <span class="timer muted" aria-label="Time">04:12</span>
+  <span style="width:8px"></span>
+</header>
+
+<main class="page" id="q">
+  <div class="split"><span class="badge accent">Recall · Exercise response</span><span class="muted num" style="font-size:13px">4 of 10</span></div>
+  <p class="stem">Within seconds of starting exercise, which change is chiefly responsible for the rise in heart rate?</p>
+  <div class="opts" id="opts">
+    <button class="opt" data-ok="0"><span class="k">A</span>Increased venous return stretching the right atrium</button>
+    <button class="opt" data-ok="1"><span class="k">B</span>Sympathetic activation with withdrawal of vagal tone at the SA node</button>
+    <button class="opt" data-ok="0"><span class="k">C</span>Circulating adrenaline released from the adrenal medulla</button>
+    <button class="opt" data-ok="0"><span class="k">D</span>A fall in arterial pressure sensed by the baroreceptors</button>
+  </div>
+  <div class="explain">
+    <div class="split" style="margin-bottom:8px"><b id="verdict">Correct</b><button class="cite" data-sheet="src">CV phys · p.41</button></div>
+    <p style="font-size:15px">The fast rise comes from nerves, not hormones: sympathetic drive goes up and vagal brake comes off. Adrenaline (C) adds to it, but too slowly to explain the first seconds.</p>
+  </div>
+</main>
+
+<div class="foot">
+  <button class="btn soft" aria-label="Flag question"><span class="ms">flag</span></button>
+  <a class="btn primary" href="practice-results.html" style="flex:4">Next question<span class="ms">arrow_forward</span></a>
+</div>
+
+<section class="sheet" id="src" role="dialog" aria-modal="true" aria-label="Source">
+  <div class="grab"></div>
+  <div class="split"><div><b style="display:block">Cardiovascular physiology.pdf</b><span class="muted" style="font-size:13px">Page 41 · your upload</span></div><button class="icon-btn" data-close aria-label="Close"><span class="ms">close</span></button></div>
+  <p class="prose" style="font-size:15px;margin-top:12px;padding:14px;border:1px solid var(--line);border-radius:12px"><mark>Increased sympathetic discharge and reduced vagal tone raise the firing rate of the sinoatrial node</mark>, so heart rate climbs within seconds.</p>
+</section>
+<script>
+document.getElementById('opts').addEventListener('click', e => {
+  const o = e.target.closest('.opt'); const q = document.getElementById('q');
+  if (!o || q.classList.contains('answered')) return;
+  document.querySelectorAll('.opt').forEach(x => { if (x.dataset.ok === '1') x.classList.add('right'); });
+  if (o.dataset.ok !== '1') { o.classList.add('wrong'); document.getElementById('verdict').textContent = 'Not quite — B is right'; }
+  q.classList.add('answered');
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+{
+  "nativeViewport": "390x844",
+  "candidates": [
+    {"source": "a-study-desk.html", "name": "Study Desk", "interactive": true,
+     "concept": "Your lecture notes, open on a warm desk: answers read like a page and every claim points at its source.",
+     "typography": "Newsreader (answers) + Hanken Grotesk (UI) + Varsity wordmark",
+     "palette": ["#f3eee5", "#fbf8f2", "#1f1b16", "#7c5a32", "#ece2d3"],
+     "traits": ["Light paper mode", "Inline citation chips", "Exam countdown in header", "4-way style switch in thumb zone"]},
+    {"source": "b-night-ward.html", "name": "Night Ward", "interactive": true,
+     "concept": "The current bone-and-bronze dark look, made denser for 2am revision and the ward corridor.",
+     "typography": "Hanken Grotesk + JetBrains Mono (data only) + Varsity wordmark",
+     "palette": ["#0e0d0c", "#181715", "#ebe3d4", "#c2a17a", "#8fc2b0"],
+     "traits": ["Dark by default", "Source cards shown first", "Coverage ribbon", "Big 52px send target"]},
+    {"source": "c-index-cards.html", "name": "Index Cards", "interactive": true,
+     "concept": "One idea per card, swipe through, test yourself on each before moving on.",
+     "typography": "Hanken Grotesk 800 display + Varsity wordmark",
+     "palette": ["#eef1ec", "#ffffff", "#15211c", "#1d5a48", "#b46a1c"],
+     "traits": ["Swipeable answer cards", "Test me on every card", "Depth slider", "Streak visible"]}
+  ]
+}

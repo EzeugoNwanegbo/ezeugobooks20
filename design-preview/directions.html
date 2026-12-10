@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>G&D — three directions (phone-first)</title>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}
+body{font:400 15px/1.5 "Hanken Grotesk",system-ui,sans-serif;background:#2a2826;color:#eee;padding:28px 24px 48px}
+h1{font-size:20px;font-weight:700}
+.lede{color:#b9b2a6;margin-top:4px;max-width:70ch}
+.row{display:flex;gap:36px;margin-top:28px;overflow-x:auto;padding-bottom:12px}
+figure{flex:none;width:390px}
+.phone{width:390px;height:844px;border-radius:44px;overflow:hidden;background:#000;box-shadow:0 0 0 10px #111,0 0 0 11px #3a3a3a,0 30px 60px -20px rgba(0,0,0,.6)}
+iframe{width:390px;height:844px;border:0;display:block}
+figcaption{margin-top:26px}
+figcaption b{font-size:17px}
+figcaption p{color:#b9b2a6;margin-top:4px;font-size:14px}
+.sw{display:flex;gap:6px;margin-top:10px}.sw i{width:22px;height:22px;border-radius:6px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.15)}
+figcaption a{display:inline-block;margin-top:10px;color:#e8c99f;font-weight:600}
+.tag{font-size:12px;font-weight:700;background:#e8c99f;color:#1b140b;padding:2px 8px;border-radius:999px;margin-left:8px;vertical-align:2px}
+@media (max-width:860px){body{padding:20px 16px}.row{flex-direction:column;gap:28px}.phone{display:none}figure{width:auto}
+ figcaption{margin-top:0;padding:16px;background:#33302d;border-radius:14px}figcaption a{display:block;padding:12px 0 2px;font-size:16px}}
+</style>
+</head>
+<body>
+<h1>G&amp;D chat screen: three directions</h1>
+<p class="lede">Same question, same sources, three different looks. Each one runs at real phone size (390 × 844). Tap a citation to open its source sheet. In C, swipe the cards.</p>
+<div class="row" id="row"></div>
+<script>
+fetch('explore/manifest.json').then(r=>r.json()).then(m=>{
+  row.innerHTML = m.candidates.map((c,i)=>`
+  <figure>
+    <div class="phone"><iframe src="explore/${c.source}" title="${c.name}" loading="lazy"></iframe></div>
+    <figcaption>
+      <b>${String.fromCharCode(65+i)} · ${c.name}</b>${i===0?'<span class="tag">Recommended</span>':''}
+      <p>${c.concept}</p>
+      <div class="sw">${c.palette.map(p=>`<i style="background:${p}"></i>`).join('')}</div>
+      <p>${c.traits.join(' · ')}</p>
+      <a href="explore/${c.source}" target="_blank">Open full screen →</a>
+    </figcaption>
+  </figure>`).join('');
+});
+</script>
+</body>
+</html>

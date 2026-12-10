@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Last Minute</title>
+<link rel="stylesheet" href="../system/gd.css">
+<script src="../system/gd.js"></script>
+<style>
+.sheetdoc { background: var(--surface); border-radius: var(--r); border: 1px solid var(--line); padding: 20px 18px; }
+.sheetdoc h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.015em; }
+.sheetdoc .src { font-size: 13px; color: var(--ink-2); margin-top: 4px; }
+.sheetdoc h3 { font-size: 13px; font-weight: 700; color: var(--accent); margin: 18px 0 6px; }
+.sheetdoc ul { padding-left: 18px; font-family: var(--reading); font-size: 16.5px; line-height: 1.55; }
+html.dark .sheetdoc ul { font-size: 15.5px; }
+.sheetdoc li + li { margin-top: 6px; }
+.sheetdoc li::marker { color: var(--accent); }
+.trap { margin-top: 14px; }
+.sticky { flex: none; padding: 10px 16px; background: var(--bg); border-top: 1px solid var(--line); display: flex; gap: 8px; }
+</style>
+</head>
+<body data-tab="last-minute">
+<header class="top">
+  <h1>Last Minute</h1>
+  <span class="grow"></span>
+  <button class="icon-btn" aria-label="Export" data-sheet="export"><span class="ms">download</span></button>
+</header>
+
+<main class="page">
+  <div>
+    <h2 class="title">The essentials, all in one place.</h2>
+    <p class="lede">A condensed note built from the files you pick.</p>
+  </div>
+
+  <button class="panel" data-sheet="files" style="display:flex;gap:12px;align-items:center;width:100%;text-align:left">
+    <span class="avatar"><span class="ms">description</span></span>
+    <span style="flex:1;min-width:0"><b style="display:block">2 study files</b><span class="muted" style="font-size:13.5px">Cardiovascular physiology.pdf, Renal Lecture 4</span></span>
+    <span class="btn sm soft">Change</span>
+  </button>
+
+  <article class="sheetdoc">
+    <h2>Exercise and the heart</h2>
+    <p class="src num">From Cardiovascular physiology.pdf · pages 38–46</p>
+    <h3>Must know</h3>
+    <ul>
+      <li>Cardiac output = heart rate × stroke volume.</li>
+      <li>Heart rate rises first: sympathetic drive up, vagal tone down at the SA node.</li>
+      <li>Stroke volume rises with venous return (Frank–Starling) and contractility.</li>
+    </ul>
+    <h3>Numbers to quote</h3>
+    <ul class="num">
+      <li>Resting cardiac output ≈ 5 L/min; can rise 4–6× in trained athletes.</li>
+    </ul>
+    <div class="note trap"><span class="ms">report</span><span><b>Exam trap.</b> Adrenaline is not the first driver of tachycardia — nerves are.</span></div>
+  </article>
+</main>
+
+<div class="sticky">
+  <button class="btn soft" style="flex:1" data-sheet="export"><span class="ms">ios_share</span>Export</button>
+  <a class="btn primary" style="flex:2" href="practice-question.html"><span class="ms">quiz</span>Practise this note</a>
+</div>
+
+<section class="sheet" id="export" role="dialog" aria-modal="true" aria-label="Export note">
+  <div class="grab"></div>
+  <div class="split"><b>Export this note</b><button class="icon-btn" data-close aria-label="Close"><span class="ms">close</span></button></div>
+  <div class="list" style="margin-top:8px">
+    <button class="item"><span class="lead"><span class="ms">article</span></span><span class="body"><b>Word document</b><span>.docx, keeps headings</span></span></button>
+    <button class="item"><span class="lead"><span class="ms">code</span></span><span class="body"><b>Markdown</b><span>For Notion, Obsidian and the like</span></span></button>
+  </div>
+</section>
+
+<section class="sheet" id="files" role="dialog" aria-modal="true" aria-label="Choose study files">
+  <div class="grab"></div>
+  <div class="split"><b>Choose study files</b><button class="icon-btn" data-close aria-label="Close"><span class="ms">close</span></button></div>
+  <div class="chips" data-multi style="margin:8px -16px 0">
+    <button class="chip" aria-pressed="true">Cardiovascular physiology.pdf</button>
+    <button class="chip" aria-pressed="true">Renal Lecture 4</button>
+    <button class="chip" aria-pressed="false">Ward notes</button>
+  </div>
+  <button class="btn primary block" style="margin-top:16px" data-close>Build note</button>
+</section>
+</body>
+</html>
