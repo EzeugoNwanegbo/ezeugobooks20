@@ -10,8 +10,8 @@ export type Theme = "dark" | "light" | "brutal" | "neo";
 // Dark leads: it is the default, so the cycle starts from what a new student
 // actually sees. Anyone who has already chosen a theme keeps their choice —
 // this only decides what happens with nothing stored.
-const THEMES: Theme[] = ["dark", "light", "brutal", "neo"];
-const DEFAULT_THEME: Theme = "dark";
+const THEMES: Theme[] = ["light", "dark", "brutal", "neo"];
+const DEFAULT_THEME: Theme = "light";
 
 const THEME_STORAGE_KEY = "gd-theme";
 // Several toggles can be mounted at once (sidebar, mobile top bar, mobile

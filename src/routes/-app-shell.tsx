@@ -6,6 +6,7 @@ import {
   Clock,
   ClipboardList,
   Heart,
+  LayoutGrid,
   ListChecks,
   LogOut,
   Map,
@@ -126,6 +127,22 @@ function AppLayout() {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [hideMobileTopbar, setHideMobileTopbar] = useState(false);
+  // The bottom tab bar steps aside while a field has focus: on a phone that is
+  // when the keyboard is up, and the composer needs the room.
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    const isField = (el: EventTarget | null) =>
+      el instanceof HTMLElement &&
+      (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+    const onIn = (e: FocusEvent) => setTyping(isField(e.target));
+    const onOut = () => setTyping(false);
+    document.addEventListener("focusin", onIn);
+    document.addEventListener("focusout", onOut);
+    return () => {
+      document.removeEventListener("focusin", onIn);
+      document.removeEventListener("focusout", onOut);
+    };
+  }, []);
   const [tourOpen, setTourOpen] = useState(false);
   // The "who I am" import lives here rather than only inside a chat: it is
   // profile-shaped, so it must stay reachable from every page and after it has
@@ -522,6 +539,10 @@ function AppLayout() {
   };
 
   const onChat = location.pathname.startsWith("/app/chat");
+  // Full-screen flows (an active practice set, a live battle) own the bottom
+  // edge for their own primary action, so the tab bar is not drawn there.
+  const showTabBar = !FULL_SCREEN_ROUTES.some((r) => location.pathname.startsWith(r));
+  const hideTabBar = typing || (onChat && hideMobileTopbar);
   // The named rank + progress that the footer shows in place of the old "L7".
   const rank = rankProgress(gamification.points);
   // Only highlight a conversation while the chat screen is actually showing it.
@@ -1432,6 +1453,45 @@ function AppLayout() {
           <Outlet />
         </main>
       </div>
+      {showTabBar && (
+        <nav
+          aria-label="Main navigation"
+          inert={mobileMenuOpen}
+          className={`gd-tabbar md:hidden ${hideTabBar ? "is-hidden" : ""}`}
+        >
+          <TabBarItem
+            active={location.pathname.startsWith("/app/chat")}
+            icon={<MessageSquare className="h-5 w-5" />}
+            label="Chat"
+            onPick={() => goToMobileRoute("/app/chat")}
+          />
+          <TabBarItem
+            active={location.pathname.startsWith("/app/library")}
+            icon={<BookOpen className="h-5 w-5" />}
+            label="Library"
+            onPick={() => goToMobileRoute("/app/library")}
+          />
+          <TabBarItem
+            active={location.pathname.startsWith("/app/studybody")}
+            icon={<ListChecks className="h-5 w-5" />}
+            label="Practice"
+            onPick={() => goToMobileRoute("/app/studybody")}
+          />
+          <TabBarItem
+            active={location.pathname.startsWith("/app/last-minute")}
+            icon={<TimerReset className="h-5 w-5" />}
+            label="Last Minute"
+            onPick={() => goToMobileRoute("/app/last-minute")}
+          />
+          <TabBarItem
+            active={!TAB_ROUTES.some((r) => location.pathname.startsWith(r))}
+            icon={<LayoutGrid className="h-5 w-5" />}
+            label="More"
+            onPick={() => setMobileMenuOpen(true)}
+            expanded={mobileMenuOpen}
+          />
+        </nav>
+      )}
 
       {/* Personalize: the sidebar's permanent door into the "who I am" import.
           Unlike the in-chat card it stays available after the background is
@@ -1654,5 +1714,38 @@ function MobileConvoGroup({
         ))}
       </div>
     </section>
+  );
+}
+
+const TAB_ROUTES = ["/app/chat", "/app/library", "/app/studybody", "/app/last-minute"];
+const FULL_SCREEN_ROUTES = ["/app/practice", "/app/battle-royale"];
+
+/** One slot of the phone tab bar: icon over label, 48px tall, thumb reach. */
+function TabBarItem({
+  active,
+  icon,
+  label,
+  onPick,
+  expanded,
+}: {
+  active: boolean;
+  icon: ReactNode;
+  label: string;
+  onPick: () => void;
+  expanded?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      aria-current={active ? "page" : undefined}
+      aria-expanded={expanded}
+      className={`gd-tabbar-item ${active ? "is-active" : ""}`}
+    >
+      <span className="gd-tabbar-icon" aria-hidden="true">
+        {icon}
+      </span>
+      {label}
+    </button>
   );
 }

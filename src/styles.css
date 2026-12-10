@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap");
 /* Per-discipline display + mono faces: Medicine (Schibsted Grotesk / IBM Plex
    Mono), Law (Fraunces / Courier Prime). Loaded globally; applied only when a
    discipline theme is active. */
@@ -107,15 +107,15 @@ html {
      Black, surfaces are mixes toward Graphite, and the side menu is Graphite
      itself. Borders stay ALPHA Bone rather than a flat Graphite line, so one
      token reads correctly on the page and on a raised plate alike. */
-  --background: #070707;
-  --foreground: #e9e0d1;
+  --background: #0e0d0c;
+  --foreground: #ebe3d4;
 
   /* Black → Graphite ramp: ~25%, ~45%, ~55%. */
-  --surface: #131211;
-  --surface-elevated: #1e1d1b;
+  --surface: #181715;
+  --surface-elevated: #24221f;
 
   --card: rgba(233, 224, 209, 0.04);
-  --card-foreground: #e9e0d1;
+  --card-foreground: #ebe3d4;
 
   /* --panel is --card resolved against the page, as an OPAQUE colour.
      --card is a 4% Bone tint: correct for a plate drawn on top of an opaque
@@ -127,28 +127,28 @@ html {
      page, and stays opaque everywhere else.
      .luxury-panel uses THIS, never --card. Anything genuinely layered on an
      opaque parent may still use --card. */
-  --panel: #10100f;
+  --panel: #151413;
 
-  --popover: #1a1918;
-  --popover-foreground: #e9e0d1;
+  --popover: #1d1c1a;
+  --popover-foreground: #ebe3d4;
 
   /* Faded Copper is the primary action. Ink on it is near-Black at 6.0:1. */
-  --primary: #a58763;
-  --primary-foreground: #0e0b08;
-  --primary-glow: #c2a17a;
+  --primary: #c2a17a;
+  --primary-foreground: #15110b;
+  --primary-glow: #d4b68f;
 
   /* Quiet secondary surface */
-  --secondary: #1a1918;
-  --secondary-foreground: #e9e0d1;
+  --secondary: #1d1c1a;
+  --secondary-foreground: #ebe3d4;
 
-  --muted: #1a1918;
+  --muted: #1d1c1a;
   /* Pale Oak dimmed onto the ground. Full Pale Oak (14:1) sits so close to Bone
      (18:1) that secondary text stopped reading as secondary; at 76% it is
      unmistakably quieter and still 7.3:1. */
-  --muted-foreground: #a79c88;
+  --muted-foreground: #a99f8d;
 
-  --accent: #a58763;
-  --accent-foreground: #0e0b08;
+  --accent: #c2a17a;
+  --accent-foreground: #15110b;
 
   /* Reserved warm warning tone. Kept inside the family but pushed amber so a
      "hurry" surface still reads as urgency next to a copper action. 7.2:1. */
@@ -162,13 +162,13 @@ html {
   --destructive: #d0685b;
   --destructive-foreground: #150c09;
 
-  --border: rgba(233, 224, 209, 0.14);
+  --border: rgba(235, 227, 212, 0.11);
   /* Fields carry a stronger edge than plain borders. Minimalism removed the
      shadows that used to hint where a control was, so the one remaining cue —
      the outline — has to actually be visible. At 0.12 a textarea on
      bg-background was indistinguishable from the page. */
-  --input: rgba(233, 224, 209, 0.26);
-  --ring: #a58763;
+  --input: rgba(235, 227, 212, 0.24);
+  --ring: #c2a17a;
 
   /* Source badges — copper for "your own material", then two steps of oak. */
   --source-library: #c2a17a;
@@ -194,9 +194,9 @@ html {
   /* --pop is the app-wide accent slot (text-pop, border-pop, bg-pop/…). It used
      to stay neutral until a discipline was known; discipline colour is retired,
      so there is one accent for everyone and it is Faded Copper. */
-  --pop: #a58763;
+  --pop: #c2a17a;
   --pop-2: #957a5b;
-  --pop-foreground: #0e0b08;
+  --pop-foreground: #15110b;
   --gradient-pop: linear-gradient(145deg, #c2a17a 0%, #957a5b 100%);
   --shadow-pop: 0 10px 26px -10px rgba(165, 135, 99, 0.35);
 
@@ -243,39 +243,41 @@ html {
    6.4:1 on the lifted stock, 4.6:1 on a --secondary chip, and 6.4:1 for the ink
    sitting on it. It is the palette accent on paper, not a second accent. */
 .light {
+  /* Study Desk: answers read like printed notes on paper. Dark keeps the sans. */
+  --font-reading: "Newsreader", Georgia, "Times New Roman", serif;
   /* Bone is the desk; the plate lifts off it.
      Ground, surface and card must not be the same tone or a card never
      separates from the page behind it — so the ground stays Bone and
      everything you read on sits on lifted Bone stock above it. */
-  --background: #e9e0d1;
-  --foreground: #131211;
+  --background: #f3eee5;
+  --foreground: #1f1b16;
 
-  --surface: #f4eee3;
-  --surface-elevated: #fbf7ef;
+  --surface: #fbf8f2;
+  --surface-elevated: #ffffff;
 
-  --card: #f4eee3;
-  --card-foreground: #131211;
+  --card: #fbf8f2;
+  --card-foreground: #1f1b16;
 
   /* Already opaque here — the token exists so .luxury-panel never has to care
      which skin it is in. */
-  --panel: #f4eee3;
+  --panel: #fbf8f2;
 
-  --popover: #fbf7ef;
-  --popover-foreground: #131211;
+  --popover: #fbf8f2;
+  --popover-foreground: #1f1b16;
 
-  --primary: #6f5637;
-  --primary-foreground: #fbf7ef;
-  --primary-glow: #856843;
+  --primary: #7c5a32;
+  --primary-foreground: #fbf8f2;
+  --primary-glow: #946c3e;
 
-  --secondary: #ded3c0;
-  --secondary-foreground: #131211;
+  --secondary: #ece2d3;
+  --secondary-foreground: #1f1b16;
 
-  --muted: #ded3c0;
+  --muted: #ece2d3;
   /* Warm graphite, lifted off pure #2D2D2D so it reads as secondary. 5.5:1. */
-  --muted-foreground: #5d564b;
+  --muted-foreground: #5b5246;
 
-  --accent: #6f5637;
-  --accent-foreground: #fbf7ef;
+  --accent: #7c5a32;
+  --accent-foreground: #fbf8f2;
 
   --coral: #874920;
   --coral-foreground: #fbf7ef;
@@ -286,11 +288,11 @@ html {
 
   /* Plate rules: hairlines, not grey slabs. Alpha Black, so the one token works
      on the Bone ground and on the lifted stock alike. */
-  --border: rgba(19, 18, 17, 0.14);
-  --input: rgba(19, 18, 17, 0.22);
-  --ring: #6f5637;
+  --border: rgba(31, 27, 22, 0.12);
+  --input: rgba(31, 27, 22, 0.22);
+  --ring: #7c5a32;
 
-  --source-library: #6f5637;
+  --source-library: #7c5a32;
   --source-general: #5d564b;
   --source-web: #665f51;
 
@@ -4082,4 +4084,67 @@ html.gd-low-power [style*="gd-dot-wave"] {
 }
 .gd-legal-footer a:hover {
   color: var(--foreground);
+}
+
+/* ── Phone tab bar (Study Desk redesign) ─────────────────────────────────────
+   Five slots in thumb reach. Hidden from md up, where the sidebar takes over.
+   It slides away while typing and while reading in chat, and never animates
+   on keyboard-only interactions beyond that state change. */
+.gd-tabbar {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+  background: var(--background);
+  border-top: 1px solid var(--border);
+  transition:
+    transform 260ms cubic-bezier(0.23, 1, 0.32, 1),
+    opacity 200ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.gd-tabbar.is-hidden {
+  position: fixed;
+  inset: auto 0 0 0;
+  transform: translateY(100%);
+  opacity: 0;
+  pointer-events: none;
+}
+.gd-tabbar-item {
+  display: flex;
+  min-height: 48px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  transition: color 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.gd-tabbar-icon {
+  display: grid;
+  width: 52px;
+  height: 28px;
+  place-items: center;
+  border-radius: 14px;
+  transition:
+    background-color 200ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.gd-tabbar-item:active .gd-tabbar-icon {
+  transform: scale(0.94);
+}
+.gd-tabbar-item.is-active {
+  color: var(--foreground);
+}
+.gd-tabbar-item.is-active .gd-tabbar-icon {
+  background: var(--muted);
+  color: var(--primary);
+}
+@media (prefers-reduced-motion: reduce) {
+  .gd-tabbar,
+  .gd-tabbar-icon,
+  .gd-tabbar-item {
+    transition: none;
+  }
 }

@@ -8,8 +8,8 @@ const themeInitScript = `
 (function () {
   try {
     var stored = window.localStorage.getItem("gd-theme");
-    // Dark is the default; an explicit stored choice always wins.
-    var theme = stored === "light" || stored === "brutal" || stored === "neo" ? stored : "dark";
+    // Light (Study Desk) is the default; an explicit stored choice always wins.
+    var theme = stored === "dark" || stored === "brutal" || stored === "neo" ? stored : "light";
     var root = document.documentElement;
     var nav = window.navigator || {};
     var memory = Number(nav.deviceMemory || 0);
