@@ -176,6 +176,17 @@ function answerModel(mode: Mode): string {
 
 // Keep the research prompt focused so the first streamed token arrives quickly.
 const MAX_DOC_CHARS_TOTAL = 120_000;
+
+// ── Citation contract, shared by every stage so they cannot disagree ──────────
+// One Source line per document: an answer using pages 359 and 360 of the same
+// book used to arrive with two near-identical Source lines.
+const ONE_SOURCE_PER_DOCUMENT = `ONE "Source:" LINE PER DOCUMENT. When several pages of the same document support the answer, list them all on that document's single line, lowest first - "Source: <document name>, PDF pages 359-360 (book pages 344-345)" or "Page 214, 216". Never write a second Source line for a document you have already cited.`;
+// Exact quotes: the student asked to see the book's own words before the
+// explanation. The app checks every quote against the excerpts and deletes any
+// it cannot find, so a paraphrase in quote marks is simply lost.
+const EXACT_QUOTE_RULE = `EXACT QUOTE. Directly under the Source line(s), before any explanation, quote the one or two sentences from the excerpts that the answer rests on, each on its own line as a Markdown blockquote in this form:
+> "<words copied exactly from the excerpt>" - PDF page N
+Copy the words character for character: do not fix spelling, do not reword, do not join sentences from different places (use "..." where you skip words). Keep each quote under 40 words. Never quote general knowledge. If no excerpt states the point directly, leave the quote out rather than paraphrase.`;
 const DEEPSEEK_CHAT_TIMEOUT_MS = 75_000;
 const DEEPSEEK_DOCUMENT_TIMEOUT_MS = 95_000;
 const GPT_REWRITE_START_TIMEOUT_MS = 45_000;
@@ -570,7 +581,7 @@ function modeInstruction(mode: Mode, examFormat: string): string {
 - Include a "## Key takeaways" section near the end: 4-7 hyphen bullets, each a single sentence a student could recall in an exam.
 - If the assessment format is ${examFormat}, add a short "## Exam pointers" section naming what is typically asked and the traps.
 - Be thorough but not padded: every line should carry information. No filler sentences, no "in conclusion" waffle.
-- Keep the required "Source:" line at the very top if the research draft has one, above the title.`;
+- Keep the required "Source:" line(s) and the exact-quote lines under them at the very top if the research draft has them, above the title.`;
   }
   if (mode === "Detailed") {
     return `Present the answer in DETAILED mode.
@@ -582,7 +593,7 @@ function modeInstruction(mode: Mode, examFormat: string): string {
 - HARD LIMIT: 3 short paragraphs maximum. Condense the draft - do not expand it.
 - Use plain English and one real-world analogy to make the concept click.
 - No jargon without an immediate plain-English explanation.
-- If the research draft has a source, keep the required "Source:" line - it sits above the 3 paragraphs and does not count toward the limit. Do not drop it to save space.`;
+- If the research draft has a source, keep the required "Source:" line and the exact-quote lines under it - they sit above the 3 paragraphs and do not count toward the limit. Do not drop them to save space.`;
 }
 
 /** System prompt for DeepSeek - pure fact extraction, no style. */
@@ -624,10 +635,13 @@ The student wants connections drawn ACROSS subjects/folders.
     ? `3. Then write the student's final answer yourself, following the STYLE INSTRUCTIONS that appear below this section. Nothing runs after you - do not produce a draft, a summary for another step, or any "Exact answer:" / "Where found:" / "Evidence:" scaffolding.
 4. Put the source on the very first line as "Source: <document name>, Page N", copied verbatim from the excerpts, above everything else. If an excerpt carries no page number, cite the document name alone - never invent a page, and never cite an internal chunk or excerpt index.
 4b. TWO PAGE NUMBERS. Excerpt labels look like "[Page 47 | Book page 23]". 47 is the sheet in the PDF; 23 is the number printed on the page itself, and they differ by the length of the book's front matter. When a label carries both, cite both - "Source: <document name>, PDF page 47 (book page 23)" - because a student reading the PDF needs the first and a student holding the physical book needs the second. When a label carries only "[Page N]", cite that one alone and do not invent the other.
+4c. ${ONE_SOURCE_PER_DOCUMENT}
+4d. ${EXACT_QUOTE_RULE}
 5. Only after genuinely checking every excerpt, if the relevant info is truly not in the files, say so plainly in the answer before adding anything from general knowledge. Do not give up early.`
     : `3. Start with "Exact answer:" and give the answer in one or two clear sentences.
 4. Then write "Where found:" and list document names plus page numbers wherever available, copying BOTH numbers when a label shows "[Page 47 | Book page 23]" (PDF sheet and the page printed on the page). If an excerpt has no page number, give the document name alone - never cite an internal chunk or excerpt index.
-5. Then write "Evidence:" and include the relevant facts. Keep quotes short; prefer paraphrase with source labels.
+5. Then write "Exact quotes:" and copy, word for word, the one or two sentences from the excerpts that the answer rests on, each in double quotes followed by its page label. Do not correct or reword them - they are shown to the student as the book's own words.
+5b. Then write "Evidence:" and include the remaining relevant facts with source labels.
 6. Only after genuinely checking every excerpt, if the relevant info is truly not in the files, clearly say "I could not find an exact hit in your files" before adding any "[General knowledge]". Do not give up early.
 7. Do not apply Simplified, Detailed, Detailed+, or Storytelling style. A later step will do the final explanation.`;
 
@@ -715,6 +729,8 @@ INTERLINK STYLE:
 GROUNDING (mandatory):
 - Build the notes from the document content supplied below. Do not add facts that are not in it.
 - Reproduce the source as a "Source: <document name>, Page N" line as the very first line, above the title. Copy the page number verbatim; never invent one. If the draft gives both a PDF page and a book page, keep both as "PDF page 47 (book page 23)". If the draft gives no page, cite the document name alone.
+- ${ONE_SOURCE_PER_DOCUMENT}
+- ${EXACT_QUOTE_RULE}
 - If the material does not cover part of the question, say so plainly in the notes rather than filling the gap from general knowledge.`
     : `
 GROUNDING:
@@ -853,6 +869,8 @@ RULES:
 - Lead with the direct answer, then the source evidence, then the explanation.
 - CITATION (mandatory, overrides every mode length/format limit): whenever the research draft contains a "Where found:" section or any document name with a page number, you MUST reproduce it as a short "Source:" line near the top of the answer, formatted exactly as "Source: <document name>, Page N". This line is required even in Simplified mode and never counts against the paragraph limit. Never drop, summarise away, or bury the source in prose.
 - TWO PAGE NUMBERS, when the draft has them: write "Source: <document name>, PDF page 47 (book page 23)". The first is where it sits in the file, the second is the number printed on the page - a scanned book's front matter makes them differ, and a student with the physical book can only use the second. Never invent the book page when the draft gives only one number.
+- ${ONE_SOURCE_PER_DOCUMENT}
+- ${EXACT_QUOTE_RULE} Take the quotes from the draft's "Exact quotes:" section, unchanged.
 - Copy the page number verbatim from the research draft. If the draft gives no page number, cite the document name alone - never fall back to an internal chunk or excerpt index, and never invent a page the draft did not provide.
 - The "never mention internal steps" identity rule does NOT apply to source citations: document names and page labels are the student's own uploaded material and must always be shown.
 - If the summary says "[General knowledge]", keep that label so the student knows.

@@ -1,4 +1,5 @@
 import { ChatStarters } from "@/components/chat-starters";
+import { keepVerifiedQuotes, mergeSourceLines } from "@/lib/answer-citations";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   Children,
@@ -666,7 +667,8 @@ function writeGuestNotesUsage(used: number): void {
 // standing in the first few lines is lifted, so a mid-answer mention of the
 // word stays where the model put it.
 function splitSourceKey(markdown: string): { sourceKey: string | null; body: string } {
-  const lines = markdown.split("\n");
+  // One line per document first, so a second page never lands in the prose.
+  const lines = mergeSourceLines(markdown).split("\n");
   for (let i = 0; i < Math.min(lines.length, 5); i += 1) {
     const line = lines[i]!.trim();
     if (!line) continue;
@@ -679,9 +681,22 @@ function splitSourceKey(markdown: string): { sourceKey: string | null; body: str
     // "general" is the no-document case, not a citation - leave it in the prose
     // so the answer still says where it came from without faking a source key.
     if (!key || /^general(\s+knowledge)?$/i.test(key)) break;
-    const rest = [...lines.slice(0, i), ...lines.slice(i + 1)].join("\n");
+    // An answer built from two documents has one merged line per document,
+    // stacked; lift them all into the key.
+    const keys = [key];
+    let end = i + 1;
+    while (end < lines.length) {
+      const next = lines[end]!.trim().match(/^Source:\s*(.+)$/i);
+      if (!next) break;
+      keys.push(next[1]!.trim());
+      end += 1;
+    }
+    const rest = [...lines.slice(0, i), ...lines.slice(end)].join("\n");
     // Lifting the line out can leave a triple newline behind it.
-    return { sourceKey: key, body: rest.replace(/^\n+/, "").replace(/\n{3,}/g, "\n\n") };
+    return {
+      sourceKey: keys.join(" · "),
+      body: rest.replace(/^\n+/, "").replace(/\n{3,}/g, "\n\n"),
+    };
   }
   return { sourceKey: null, body: markdown };
 }
@@ -2331,6 +2346,21 @@ export function ChatPage() {
         onDone: async () => {
           if (cancelled || requestController.signal.aborted) return;
           stopReveal();
+          // A quote has to be the file's own words. Anything the model
+          // paraphrased inside quote marks is removed before it is saved.
+          if (documentsForRequest.length > 0) {
+            const checked = keepVerifiedQuotes(
+              assistant,
+              documentsForRequest.map((doc) => doc.excerpt),
+            );
+            if (checked.dropped > 0) {
+              logTiming("unverified quotes removed", {
+                kept: checked.kept,
+                dropped: checked.dropped,
+              });
+            }
+            assistant = checked.markdown;
+          }
           visibleAssistant = assistant;
           setAssistantMessage(assistant);
           if (priorVersions.length > 0) {

@@ -510,7 +510,20 @@ function profileBlock(profile: Profile): string {
 - Recent topics: ${(profile.recent_topics || []).slice(0, 8).join(", ") || "none recorded"}`;
 }
 
-async function callDeepSeekJson(apiKey: string, systemPrompt: string, userPrompt: string) {
+type DeepSeekCallOptions = {
+  model?: string;
+  maxTokens?: number;
+  timeoutMs?: number;
+  /** false turns DeepSeek's thinking mode off. Omitted = provider default (on). */
+  thinking?: boolean;
+};
+
+async function callDeepSeekJson(
+  apiKey: string,
+  systemPrompt: string,
+  userPrompt: string,
+  options: DeepSeekCallOptions = {},
+) {
   const response = await fetchWithTimeout(
     "https://api.deepseek.com/v1/chat/completions",
     {
@@ -520,17 +533,18 @@ async function callDeepSeekJson(apiKey: string, systemPrompt: string, userPrompt
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: Deno.env.get("DEEPSEEK_MODEL") || "deepseek-v4-pro",
+        model: options.model || Deno.env.get("DEEPSEEK_MODEL") || "deepseek-v4-pro",
         temperature: 0.2,
-        max_tokens: 8192,
+        max_tokens: options.maxTokens ?? 8192,
         response_format: { type: "json_object" },
+        ...(options.thinking === false ? { thinking: { type: "disabled" } } : {}),
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
         ],
       }),
     },
-    DEEPSEEK_TIMEOUT_MS,
+    options.timeoutMs ?? DEEPSEEK_TIMEOUT_MS,
   );
 
   if (!response.ok) {
@@ -723,12 +737,47 @@ function hasUsableDocuments(documents: StudyDocument[] = []): boolean {
   return documents.some((doc) => (doc.excerpt || "").trim().length > 40);
 }
 
+// ── Roadmap speed ────────────────────────────────────────────────────────────
+// A roadmap is an outline: it needs the shape of the material, not every
+// sentence of it. It used to go to the Pro model with DeepSeek's thinking mode
+// on (the provider default) over up to 60,000 characters - and that slice kept
+// only the FRONT of what the app had sampled evenly across the book. Now the
+// excerpt is re-sampled evenly to ROADMAP_DOC_CHARS, the call goes to the fast
+// model with thinking off and a small output budget, and only a failure there
+// falls back to the original Pro call.
+const ROADMAP_DOC_CHARS = 24_000;
+const ROADMAP_FAST_TIMEOUT_MS = 45_000;
+
+/** Evenly spaced blocks of an excerpt, so the back of a book is not cut off. */
+function spreadExcerpt(text: string, budget: number): string {
+  if (text.length <= budget) return text;
+  const blocks = text.split(/\n{2,}/).filter((b) => b.trim());
+  if (blocks.length <= 1) return text.slice(0, budget);
+  const avg = text.length / blocks.length;
+  const take = Math.max(1, Math.min(blocks.length, Math.floor(budget / Math.max(avg, 1))));
+  const picked: string[] = [];
+  for (let k = 0; k < take; k += 1) {
+    const idx = take === 1 ? 0 : Math.round((k * (blocks.length - 1)) / (take - 1));
+    picked.push(blocks[idx]!);
+  }
+  return picked.join("\n\n[...]\n\n").slice(0, budget);
+}
+
+function roadmapContext(documents: StudyDocument[] = []): string {
+  if (!documents.length) return "No uploaded document excerpts were provided.";
+  const perDoc = Math.max(3000, Math.floor(ROADMAP_DOC_CHARS / documents.length));
+  return documents
+    .map(
+      (doc) =>
+        `=== DOCUMENT: ${doc.file_name}${doc.folder ? ` | folder: ${doc.folder}` : ""} (id:${doc.id}) ===\n${spreadExcerpt(doc.excerpt || "", perDoc)}`,
+    )
+    .join("\n\n---\n\n");
+}
+
 async function generatePlan(body: Body, deepSeekKey: string) {
-  const result = await callDeepSeekJson(
-    deepSeekKey,
-    `You are StudyBody's roadmap engine. Read uploaded study material and produce a structured study roadmap.
-DeepSeek does the file-reading and planning work. Return strict JSON only.`,
-    `${profileBlock(body.profile)}
+  const system = `You are StudyBody's roadmap engine. Read uploaded study material and produce a structured study roadmap.
+DeepSeek does the file-reading and planning work. Return strict JSON only.`;
+  const user = `${profileBlock(body.profile)}
 
 Plan title requested: ${body.planTitle || "Untitled study plan"}
 Course outline supplied by user:
@@ -737,7 +786,7 @@ ${body.courseOutline || "No formal outline supplied. Create a sensible roadmap f
 """
 
 Uploaded file excerpts:
-${documentContext(body.documents)}
+${roadmapContext(body.documents)}
 
 Return JSON with this shape:
 {
@@ -747,15 +796,30 @@ Return JSON with this shape:
   "topics": [
     {
       "title": "topic name",
-      "summary": "what the student must master",
-      "objectives": ["objective 1", "objective 2"],
-      "source_refs": [{"file":"name", "page":"Page N, or omit if the excerpt has no page", "note":"why this source matters"}],
+      "summary": "one sentence: what the student must master",
+      "objectives": ["at most 3 short objectives"],
+      "source_refs": [{"file":"name", "page":"Page N, or omit if the excerpt has no page", "note":"a few words"}],
       "estimated_minutes": 25
     }
   ]
 }
-Use 5 to 10 roadmap topics. Keep it practical and exam-focused.`,
-  );
+Use 5 to 10 roadmap topics. Keep it practical and exam-focused. Be brief: this is an outline, not notes.`;
+  let result: Record<string, unknown>;
+  const started = Date.now();
+  try {
+    result = await callDeepSeekJson(deepSeekKey, system, user, {
+      model: Deno.env.get("ROADMAP_MODEL") || "deepseek-flash",
+      thinking: false,
+      maxTokens: 3000,
+      timeoutMs: ROADMAP_FAST_TIMEOUT_MS,
+    });
+    console.log(`studybody: roadmap fast path ok in ${Date.now() - started}ms`);
+  } catch (err) {
+    console.warn(
+      `studybody: roadmap fast path failed after ${Date.now() - started}ms (${err instanceof Error ? err.message : err}); retrying on the default model`,
+    );
+    result = await callDeepSeekJson(deepSeekKey, system, user);
+  }
 
   const topics = Array.isArray(result.topics) ? result.topics.slice(0, 12) : [];
   return {
@@ -853,7 +917,8 @@ ${
 // One sentence that names the deciding fact teaches more than five that restate
 // the stem, and it is output tokens saved on every question.
 function mcqShape(): string {
-  const explanation = "ONE short sentence: the deciding source fact and why the closest distractor is wrong";
+  const explanation =
+    "ONE short sentence: the deciding source fact and why the closest distractor is wrong";
   const options = `[{"id":"A","text":"..."},{"id":"B","text":"..."},{"id":"C","text":"..."},{"id":"D","text":"..."}]`;
   return `    {
       "prompt": "question text grounded in the excerpts",

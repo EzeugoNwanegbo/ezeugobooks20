@@ -27,6 +27,7 @@ type DbQuery = PromiseLike<DbResult> & {
   eq: (column: string, value: unknown) => DbQuery;
   in: (column: string, values: unknown[]) => DbQuery;
   order: (column: string, options?: { ascending?: boolean }) => DbQuery;
+  range: (from: number, to: number) => DbQuery;
   insert: (values: unknown) => DbQuery;
   update: (values: unknown) => DbQuery;
   upsert: (values: unknown) => DbQuery;
@@ -119,6 +120,11 @@ export const MASTERY_HISTORY = 3;
 // Char budget for whole-document roadmap sampling, kept under the edge
 // function's 100k total so the request stays within DeepSeek's context.
 const MAX_SPAN_CHARS_TOTAL = 90_000;
+// Chunk-number listing is paged at the API's default row cap.
+const SPAN_INDEX_PAGE = 1000;
+// Deliberately on the short side so the even spread over-fetches slightly
+// rather than leaving the budget half empty.
+const SPAN_ASSUMED_CHUNK_CHARS = 700;
 
 export function folderName(row: DocRow): string | null {
   if (Array.isArray(row.folders)) return row.folders[0]?.name ?? null;
@@ -609,19 +615,61 @@ export async function loadStudyDocumentsSpanning(
   // no error to explain it. The probe is one request per session and every later
   // call resolves from cache.
   const pooled = await primeDedupSchema();
-  const { data, error } = await db
-    .from(pooled ? "document_chunks_effective" : "document_chunks")
-    .select("document_id, chunk_index, page_start, page_end, content")
-    .in("document_id", documentIds)
-    .order("chunk_index", { ascending: true });
+  const table = pooled ? "document_chunks_effective" : "document_chunks";
+  const perDocBudget = Math.max(8000, Math.floor(MAX_SPAN_CHARS_TOTAL / documentIds.length));
 
-  const rows =
-    (data as Pick<
-      ChunkRow,
-      "document_id" | "chunk_index" | "page_start" | "page_end" | "content"
-    >[]) ?? [];
+  // Two light steps instead of one heavy one. This used to download the text
+  // of EVERY chunk of every selected file and then keep an even sample - a
+  // whole textbook over mobile data just to build an outline, and capped at
+  // the API's 1,000-row page so the back of a large book never arrived. Now:
+  // list the chunk numbers (a few bytes each, paged), pick an even spread,
+  // and fetch only those chunks' text.
+  type SpanRow = Pick<
+    ChunkRow,
+    "document_id" | "chunk_index" | "page_start" | "page_end" | "content"
+  >;
+  const indexByDoc = new Map<string, number[]>();
+  for (let from = 0; ; from += SPAN_INDEX_PAGE) {
+    const { data, error } = await db
+      .from(table)
+      .select("document_id, chunk_index")
+      .in("document_id", documentIds)
+      .order("document_id", { ascending: true })
+      .order("chunk_index", { ascending: true })
+      .range(from, from + SPAN_INDEX_PAGE - 1);
+    if (error) return loadStudyDocuments(documentIds);
+    const page = (data as { document_id: string; chunk_index: number }[]) ?? [];
+    for (const row of page) {
+      const list = indexByDoc.get(row.document_id) ?? [];
+      list.push(row.chunk_index);
+      indexByDoc.set(row.document_id, list);
+    }
+    if (page.length < SPAN_INDEX_PAGE) break;
+  }
   // No chunk rows (older uploads) - fall back to head-of-text excerpts.
-  if (error || rows.length === 0) return loadStudyDocuments(documentIds);
+  if (indexByDoc.size === 0) return loadStudyDocuments(documentIds);
+
+  // Over-fetch a little (chunks vary in length); sampleEvenly trims to budget.
+  const wanted = Math.ceil(perDocBudget / SPAN_ASSUMED_CHUNK_CHARS);
+  const fetched = await Promise.all(
+    [...indexByDoc].map(async ([docId, indexes]) => {
+      const picks: number[] = [];
+      const take = Math.min(indexes.length, wanted);
+      for (let k = 0; k < take; k += 1) {
+        const at = take === 1 ? 0 : Math.round((k * (indexes.length - 1)) / (take - 1));
+        if (picks[picks.length - 1] !== indexes[at]) picks.push(indexes[at]!);
+      }
+      const { data, error } = await db
+        .from(table)
+        .select("document_id, chunk_index, page_start, page_end, content")
+        .eq("document_id", docId)
+        .in("chunk_index", picks)
+        .order("chunk_index", { ascending: true });
+      return error ? [] : ((data as SpanRow[]) ?? []);
+    }),
+  );
+  const rows = fetched.flat();
+  if (rows.length === 0) return loadStudyDocuments(documentIds);
 
   const byDoc = new Map<string, typeof rows>();
   for (const row of rows) {
@@ -631,8 +679,6 @@ export async function loadStudyDocumentsSpanning(
   }
 
   const docMeta = new Map(docsMeta.map((doc) => [doc.id, doc]));
-  const perDocBudget = Math.max(8000, Math.floor(MAX_SPAN_CHARS_TOTAL / documentIds.length));
-
   const result: StudyDocument[] = [];
   for (const [docId, chunks] of byDoc) {
     const labelled = chunks.map((chunk) => {
