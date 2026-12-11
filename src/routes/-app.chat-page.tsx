@@ -1,5 +1,6 @@
 import { ChatStarters } from "@/components/chat-starters";
 import { keepVerifiedQuotes, mergeSourceLines } from "@/lib/answer-citations";
+import { conversationTitle } from "@/lib/conversation-title";
 import { AnswerSources, FromYourFiles, PageChip } from "@/components/answer-sources";
 import { PageReaderPanel, PageReaderProvider } from "@/components/page-reader";
 import { linkInlineCitations, PAGE_CHIP_HREF, sourcePagesFrom } from "@/lib/source-pages";
@@ -1835,7 +1836,8 @@ export function ChatPage() {
   const ensureConversation = async (firstUserContent: string): Promise<string | null> => {
     if (!user) return "guest";
     if (conversationId) return conversationId;
-    const title = firstUserContent.slice(0, 60).trim() || "New conversation";
+    // A short topic title, made locally - no model call, no credit spent.
+    const title = conversationTitle(firstUserContent);
     const { data, error } = await supabase
       .from("conversations")
       .insert({ user_id: user.id, title })

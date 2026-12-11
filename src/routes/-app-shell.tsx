@@ -1,9 +1,10 @@
 import { Link, Outlet, useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   BookOpen,
-  ChevronLeft,
+  ChevronDown,
   ChevronUp,
   Clock,
+  Gauge,
   ClipboardList,
   Heart,
   ListChecks,
@@ -11,7 +12,7 @@ import {
   Map,
   Menu,
   MessageSquare,
-  MoreHorizontal,
+  PanelLeftClose,
   Plus,
   Settings,
   ShieldCheck,
@@ -19,22 +20,10 @@ import {
   Swords,
   TimerReset,
   Trophy,
-  Trash2,
   Users,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -46,6 +35,15 @@ import { toast } from "sonner";
 import { PersonalizationPanel } from "@/components/personalization-panel";
 import { savePersonalizationBackground } from "@/lib/personalization";
 import { ThemePicker, ThemeToggle } from "@/components/theme-toggle";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { conversationTitle } from "@/lib/conversation-title";
+import "@/components/study-sidebar.css";
 import { AppShellSkeleton } from "@/components/app-skeletons";
 import { FeatureTour } from "@/components/feature-tour";
 import { hasSeenTour } from "@/lib/feature-tour";
@@ -54,7 +52,6 @@ import { RankUpCelebration } from "@/components/rank-up-celebration";
 import { UploadBonusUnlockCelebration } from "@/components/upload-bonus-unlock-celebration";
 import { CookieRing } from "@/components/cookie-ring";
 import { CookieEmptyDialog } from "@/components/cookie-empty-dialog";
-import { RankBadge, RankLadderBar } from "@/components/rank-badge";
 import { rankProgress, type AcademicRank } from "@/lib/ranks";
 import { allowanceFrom } from "@/lib/allowances";
 import { useCookies, onCookieDialogRequested, onOutOfCookies } from "@/lib/cookies";
@@ -113,7 +110,7 @@ export function AppShell() {
 }
 
 function AppLayout() {
-  const { user, profile, loading, authError, refreshProfile, signOut, deleteAccount } = useAuth();
+  const { user, profile, loading, authError, refreshProfile, signOut } = useAuth();
   const isGuest = isGuestUser(user);
   const navigate = useNavigate();
   const location = useLocation();
@@ -123,8 +120,6 @@ function AppLayout() {
   // Feeds both the mobile drawer's grouped history and the "Recent" list in the
   // expanded desktop sidebar - one query, two surfaces.
   const [recentConvos, setRecentConvos] = useState<ConversationRow[]>([]);
-  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
-  const [deletingAccount, setDeletingAccount] = useState(false);
   const [hideMobileTopbar, setHideMobileTopbar] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
   // The "who I am" import lives here rather than only inside a chat: it is
@@ -148,13 +143,14 @@ function AppLayout() {
   // reach here through reportOutOfCookies()) or by tapping the ring itself at
   // any level; null means closed. See cookie-empty-dialog.tsx for why the
   // same dialog serves both.
+  // COMPETE starts folded (handoff phase 2).
+  const [competeOpen, setCompeteOpen] = useState(false);
   const [cookieDialog, setCookieDialog] = useState<{
     remaining: number | null;
     allowance: number | null;
   } | null>(null);
   // The tail of the sidebar nav - the things a student touches once a term -
   // stays folded away until asked for. See the nav block below.
-  const [navMoreOpen, setNavMoreOpen] = useState(false);
 
   useEffect(() => {
     const handleChatScroll = (e: Event) => {
@@ -204,7 +200,7 @@ function AppLayout() {
   const mobileDrawerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (!mobileMenuOpen || tourOpen || cookieDialog || personalizeOpen || showDeleteDialog) return;
+    if (!mobileMenuOpen || tourOpen || cookieDialog || personalizeOpen) return;
     const previousFocus =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const drawer = mobileDrawerRef.current;
@@ -238,7 +234,7 @@ function AppLayout() {
       document.removeEventListener("keydown", onKeyDown);
       previousFocus?.focus();
     };
-  }, [mobileMenuOpen, tourOpen, cookieDialog, personalizeOpen, showDeleteDialog]);
+  }, [mobileMenuOpen, tourOpen, cookieDialog, personalizeOpen]);
 
   useEffect(() => {
     if (loading) return;
@@ -392,27 +388,6 @@ function AppLayout() {
     }
   }, [location.pathname]);
 
-  const groupedRecentConvos = useMemo(() => {
-    const today: ConversationRow[] = [];
-    const yesterday: ConversationRow[] = [];
-    const thisWeek: ConversationRow[] = [];
-    const thisMonth: ConversationRow[] = [];
-    const older: ConversationRow[] = [];
-    const now = Date.now();
-
-    for (const convo of recentConvos) {
-      const ts = convo.updated_at ? new Date(convo.updated_at).getTime() : 0;
-      const ageDays = (now - ts) / (1000 * 60 * 60 * 24);
-      if (ageDays < 1) today.push(convo);
-      else if (ageDays < 2) yesterday.push(convo);
-      else if (ageDays < 7) thisWeek.push(convo);
-      else if (ageDays < 30) thisMonth.push(convo);
-      else older.push(convo);
-    }
-
-    return { today, yesterday, thisWeek, thisMonth, older };
-  }, [recentConvos]);
-
   if (loading || !user) {
     return <AppShellSkeleton />;
   }
@@ -485,42 +460,6 @@ function AppLayout() {
     );
   };
 
-  // Ported wholesale from the chat page's old sidebar, behaviour unchanged:
-  // it confirms first, deletes the messages itself (the schema has no FK
-  // cascade, so removing only the conversation orphans its rows), and drops
-  // you on a new chat if you just deleted the one you were reading.
-  const deleteConversation = async (id: string) => {
-    if (!user) return;
-    if (!window.confirm("Delete this chat?")) return;
-    await supabase.from("messages").delete().eq("conversation_id", id);
-    const { error } = await supabase.from("conversations").delete().eq("id", id);
-    if (error) {
-      toast.error(error.message);
-      return;
-    }
-    if (location.pathname.startsWith("/app/chat") && search.c === id) openNewChat();
-    void loadConvos();
-  };
-
-  const goToMobileRoute = (
-    to:
-      | "/app/chat"
-      | "/app/clerking"
-      | "/app/library"
-      | "/app/last-minute"
-      | "/app/history"
-      | "/app/studybody"
-      | "/app/friends"
-      | "/app/battle-royale"
-      | "/app/feedback"
-      | "/app/leaderboard"
-      | "/app/admin"
-      | "/app/settings",
-  ) => {
-    setMobileMenuOpen(false);
-    navigate({ to });
-  };
-
   const onChat = location.pathname.startsWith("/app/chat");
   // The named rank + progress that the footer shows in place of the old "L7".
   const rank = rankProgress(gamification.points);
@@ -566,92 +505,6 @@ function AppLayout() {
     }
   };
 
-  const navItem = (
-    to: string,
-    icon: ReactNode,
-    label: string,
-    accent: "blue" | "violet" | "coral" | "amber" | "slate" = "slate",
-    // Lets the guided tour spotlight this entry (see src/lib/feature-tour.ts).
-    tourAnchor?: string,
-  ) => {
-    const active = location.pathname.startsWith(to);
-    return (
-      <Link
-        to={to}
-        data-tour={tourAnchor}
-        aria-current={active ? "page" : undefined}
-        className={`gd-side-nav-item gd-side-nav-${accent} ${active ? "gd-side-nav-active" : ""} group/nav relative flex items-center overflow-hidden rounded-lg px-3 py-2.5 text-sm font-medium transition-colors duration-200 ${
-          active
-            ? "text-foreground"
-            : "text-muted-foreground hover:bg-foreground/[0.045] hover:text-foreground"
-        } ${isSidebarCollapsed ? "justify-center gap-0" : "gap-3"}`}
-        title={isSidebarCollapsed ? label : undefined}
-        aria-label={label}
-      >
-        {icon}
-        <span
-          className={`whitespace-nowrap transition-all duration-300 ${
-            isSidebarCollapsed
-              ? "max-w-0 -translate-x-2 opacity-0"
-              : "max-w-48 translate-x-0 opacity-100"
-          }`}
-          // Collapsed, the aria-label above is the accessible name - keep the
-          // clipped text out of the tree so it is not announced twice.
-          aria-hidden={isSidebarCollapsed}
-        >
-          {label}
-        </span>
-      </Link>
-    );
-  };
-
-  // Same row as navItem, but for entries that open something in place instead
-  // of routing (Personalize, and the More fold at the foot of the nav). `dot`
-  // is the quiet unset marker - no badge, no count, just a small accent pip.
-  // `expanded` is only passed by a row that discloses others, so screen readers
-  // hear the fold open and shut.
-  const navAction = (
-    icon: ReactNode,
-    label: string,
-    onPick: () => void,
-    accent: "blue" | "violet" | "coral" | "amber" | "slate" = "slate",
-    dot = false,
-    expanded?: boolean,
-  ) => (
-    <button
-      type="button"
-      onClick={onPick}
-      aria-expanded={expanded}
-      className={`gd-side-nav-item gd-side-nav-${accent} group/nav relative flex w-full items-center overflow-hidden rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors duration-200 hover:bg-foreground/[0.045] hover:text-foreground ${
-        isSidebarCollapsed ? "justify-center gap-0" : "gap-3"
-      }`}
-      title={isSidebarCollapsed ? label : undefined}
-      aria-label={label}
-    >
-      <span className="relative flex shrink-0 items-center">
-        {icon}
-        {dot && (
-          <span
-            aria-hidden="true"
-            className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-pop"
-          />
-        )}
-      </span>
-      <span
-        className={`whitespace-nowrap transition-all duration-300 ${
-          isSidebarCollapsed
-            ? "max-w-0 -translate-x-2 opacity-0"
-            : "max-w-48 translate-x-0 opacity-100"
-        }`}
-        // Collapsed, the aria-label above is the accessible name - keep the
-        // clipped text out of the tree so it is not announced twice.
-        aria-hidden={isSidebarCollapsed}
-      >
-        {label}
-      </span>
-    </button>
-  );
-
   // One write path, shared with the in-chat card (src/lib/personalization.ts).
   const persistPersonalization = async (text: string) => {
     if (!user) return;
@@ -680,433 +533,341 @@ function AppLayout() {
     return true;
   };
 
-  const handleDeleteAccount = async () => {
-    setDeletingAccount(true);
-    try {
-      await deleteAccount();
-      navigate({ to: "/" });
-    } catch {
-      setDeletingAccount(false);
-      setShowDeleteDialog(false);
-    }
+  // ── The sidebar (redesign phase 2) ──────────────────────────────────────
+  // One body for both the desktop column and the phone drawer, top to bottom:
+  // logo + collapse, New question, STUDY, COMPETE (folded), RECENT, the
+  // questions-left meter, and the profile row whose menu holds the rest.
+  const STUDY_LINKS = [
+    { to: "/app/chat", label: "Ask", icon: MessageSquare, also: [] as string[] },
+    { to: "/app/library", label: "Library", icon: BookOpen, tour: "nav-library", also: [] },
+    {
+      to: "/app/studybody",
+      label: "Practice",
+      icon: ListChecks,
+      tour: "nav-pq",
+      also: ["/app/practice"],
+    },
+    {
+      to: "/app/last-minute",
+      label: "Last Minute",
+      icon: TimerReset,
+      tour: "nav-last-minute",
+      also: [],
+    },
+    { to: "/app/clerking", label: "Patient clerking", icon: ClipboardList, also: [] },
+  ] as const;
+  const COMPETE_LINKS = [
+    { to: "/app/leaderboard", label: "Leaderboard", icon: Trophy, tour: "nav-leaderboard" },
+    ...(socialEnabled(user)
+      ? [
+          { to: "/app/friends", label: "Friends", icon: Users, tour: "nav-friends" },
+          {
+            to: "/app/battle-royale",
+            label: "Battle Royale",
+            icon: Swords,
+            tour: "nav-battle-royale",
+          },
+        ]
+      : []),
+  ];
+  // The guided tour points at Compete's entries, so they show while it runs.
+  const showCompete = competeOpen || tourOpen;
+
+  const sbLink = (
+    link: {
+      to: string;
+      label: string;
+      icon: typeof Trophy;
+      tour?: string;
+      also?: readonly string[];
+    },
+    collapsed: boolean,
+  ) => {
+    const Icon = link.icon;
+    const active = [link.to, ...(link.also ?? [])].some((to) => location.pathname.startsWith(to));
+    return (
+      <Link
+        key={link.to}
+        to={link.to}
+        data-tour={link.tour}
+        aria-current={active ? "page" : undefined}
+        aria-label={collapsed ? link.label : undefined}
+        title={collapsed ? link.label : undefined}
+        className="gd-sb-link"
+      >
+        <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+        {!collapsed && <span>{link.label}</span>}
+      </Link>
+    );
   };
 
-  const renderAccountCard = () => (
-    <div className="gd-shell-account-card">
-      <div className="flex min-w-0 items-center gap-2.5">
-        <span className="gd-profile-mark shrink-0">
-          {(profile.name || "S").slice(0, 1).toUpperCase()}
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-semibold">{profile.name || "Student"}</div>
-          <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
-            <RankBadge rank={rank.rank} size="sm" className="h-4 w-4 rounded" />
-            <span className="truncate text-[11px] text-muted-foreground">{rank.rank.name}</span>
-          </div>
-        </div>
-        <Link
-          to="/app/settings"
-          aria-current={location.pathname.startsWith("/app/settings") ? "page" : undefined}
-          title="Account settings"
-          aria-label="Account settings"
-          className="gd-shell-icon-button shrink-0"
-        >
-          <Settings className="h-4 w-4" />
-        </Link>
-      </div>
-      <RankLadderBar points={gamification.points} className="mt-3" />
-      <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px] text-muted-foreground tabular-nums">
-        <span>{gamification.points.toLocaleString()} points</span>
-        <span>{gamification.currentStreak} day streak</span>
-      </div>
-      {cookies.status === "ready" && (
-        <div className="gd-shell-credit-balance">
-          <CookieRing
-            remaining={cookies.balance.remaining}
-            allowance={cookies.balance.allowance}
-            onClick={openCookieDialog}
-            size={30}
-          />
-          <button
-            type="button"
-            className="flex min-w-0 flex-1 items-center gap-2 text-left"
-            onClick={openCookieDialog}
-            aria-label={`${cookies.balance.remaining} AI credits remaining. View usage details`}
-          >
-            <span className="min-w-0 flex-1">
-              <span className="block text-xs font-medium text-foreground">
-                {cookies.balance.remaining} AI credits left
-              </span>
-              <span className="mt-0.5 block text-[10px] text-muted-foreground">
-                {cookies.balance.allowance} available today
-              </span>
-            </span>
-            <span className="gd-shell-credit-detail" aria-hidden="true">
-              View
-            </span>
-          </button>
-        </div>
-      )}
-    </div>
-  );
-
-  return (
-    <div className="gd-polished-shell luxury-app-shell flex h-dvh min-h-dvh flex-col overflow-hidden bg-background md:flex-row">
-      <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete account</AlertDialogTitle>
-            <AlertDialogDescription>
-              This permanently deletes your account and all associated data - documents,
-              conversations, study plans, and profile information. This cannot be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deletingAccount}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={(e) => {
-                e.preventDefault();
-                void handleDeleteAccount();
-              }}
-              disabled={deletingAccount}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {deletingAccount ? "Deleting…" : "Delete account"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <aside
-        aria-label="Main navigation"
-        data-collapsed={isSidebarCollapsed}
-        className={`gd-app-sidebar hidden md:flex flex-col overflow-hidden border-r border-border/70 bg-background/95 transition-[width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] md:shrink-0 ${isSidebarCollapsed ? "md:w-[4.5rem]" : "md:w-[17rem] xl:w-[17.5rem]"}`}
-      >
-        <div
-          className={`gd-shell-brand-row flex shrink-0 items-center transition-[padding] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            isSidebarCollapsed ? "justify-center px-2 py-4" : "justify-between px-5 py-5"
-          }`}
-        >
-          {isSidebarCollapsed ? (
-            // Collapsed, the logo mark *is* the menu button (Gemini's rail).
-            // A button, not a Link - it opens the menu, it does not navigate.
+  const renderSidebar = (variant: "desktop" | "drawer") => {
+    const collapsed = variant === "desktop" && isSidebarCollapsed;
+    const recent = recentConvos.slice(0, 5);
+    const name = profile.name || "Student";
+    return (
+      <div className="gd-sb" data-collapsed={collapsed ? "true" : "false"}>
+        <div className="gd-sb-top">
+          {collapsed ? (
             <button
               type="button"
+              className="gd-sb-logo"
               onClick={() => chooseSidebarCollapsed(false)}
-              className="gd-rail-mark grid h-10 w-10 place-items-center rounded-xl border border-border/70 transition-colors hover:bg-foreground/[0.06]"
-              title="Open menu"
-              aria-label="Open menu"
+              aria-label="Expand sidebar"
               aria-expanded={false}
             >
-              G&D
+              G&amp;D
             </button>
           ) : (
             <>
-              <Link to="/app/chat" className="gd-shell-brand" aria-label="G&D study workspace">
-                <span className="gd-sidebar-brand luxury-brand-text whitespace-nowrap">G&D</span>
-                <span className="gd-shell-brand-caption">Your study workspace</span>
+              <Link to="/app/chat" className="gd-sb-wordmark" aria-label="G&D home">
+                G&amp;D
               </Link>
-              <button
-                type="button"
-                onClick={() => chooseSidebarCollapsed(true)}
-                className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
-                title="Collapse menu"
-                aria-label="Collapse menu"
-                aria-expanded
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
+              {variant === "desktop" ? (
+                <button
+                  type="button"
+                  className="gd-sb-icon"
+                  onClick={() => chooseSidebarCollapsed(true)}
+                  aria-label="Collapse sidebar"
+                  aria-expanded
+                >
+                  <PanelLeftClose className="h-[18px] w-[18px]" aria-hidden="true" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="gd-sb-icon"
+                  onClick={() => setMobileMenuOpen(false)}
+                  aria-label="Close menu"
+                >
+                  <X className="h-5 w-5" aria-hidden="true" />
+                </button>
+              )}
             </>
           )}
         </div>
-        {/* New chat - ported from the chat page's own sidebar, which is gone.
-            The mobile drawer and top bar already had one; the desktop sidebar
-            did not, so starting a fresh chat meant going through the rail. */}
-        <div className={`shrink-0 ${isSidebarCollapsed ? "px-2 pb-1" : "px-3 pb-1"}`}>
-          <button
-            type="button"
-            onClick={openNewChat}
-            title="New chat"
-            aria-label="New chat"
-            className={`gd-shell-new-chat flex items-center overflow-hidden rounded-lg border border-border/70 text-foreground transition-colors hover:border-pop/40 hover:bg-foreground/[0.05] ${
-              isSidebarCollapsed
-                ? "mx-auto h-10 w-10 justify-center"
-                : "w-full gap-2 px-3 py-2.5 text-sm font-medium"
-            }`}
-          >
-            <Plus className="h-4 w-4 shrink-0" />
-            <span
-              className={`whitespace-nowrap transition-all duration-300 ${
-                isSidebarCollapsed
-                  ? "max-w-0 -translate-x-2 opacity-0"
-                  : "max-w-24 translate-x-0 opacity-100"
-              }`}
-              aria-hidden={isSidebarCollapsed}
-            >
-              New chat
-            </span>
-          </button>
-        </div>
 
-        {/* ONE scroll region for the nav AND the chat history.
-            The nav used to be a fixed-height block with the history below it,
-            which meant a tall nav (ten rows, and every row 4px taller in the
-            .brutal skin) pushed the footer past the sidebar's bottom edge -
-            the sidebar is overflow-hidden, so the Appearance picker at the
-            bottom of that footer was simply cut off, and in brutal it vanished
-            entirely. Everything above the footer scrolls now, so the footer is
-            always reachable no matter how short the viewport or how tall the
-            skin makes the rows. */}
-        <div className="gd-no-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden overscroll-contain">
-          <nav className="gd-shell-navigation shrink-0 px-3 py-3" aria-label="Study tools">
-            <div className="gd-shell-nav-section">
-              {!isSidebarCollapsed && <p className="gd-shell-section-label">Study</p>}
-              {navItem("/app/chat", <MessageSquare className="h-4 w-4 shrink-0" />, "Chat", "blue")}
-              {navItem("/app/clerking", <ClipboardList className="h-4 w-4 shrink-0" />, "Patient clerking", "coral")}
-              {navItem(
-                "/app/library",
-                <BookOpen className="h-4 w-4 shrink-0" />,
-                "Library",
-                "blue",
-                "nav-library",
-              )}
-              {navItem(
-                "/app/studybody",
-                <ListChecks className="h-4 w-4 shrink-0" />,
-                "Practice questions",
-                "violet",
-                "nav-pq",
-              )}
-              {navItem(
-                "/app/last-minute",
-                <TimerReset className="h-4 w-4 shrink-0" />,
-                "Last Minute",
-                "coral",
-                "nav-last-minute",
-              )}
-            </div>
-            <div className="gd-shell-nav-section">
-              {!isSidebarCollapsed && <p className="gd-shell-section-label">Community</p>}
-              {navItem(
-                "/app/leaderboard",
-                <Trophy className="h-4 w-4 shrink-0" />,
-                "Leaderboard",
-                "amber",
-                "nav-leaderboard",
-              )}
-              {socialEnabled(user) &&
-                navItem(
-                  "/app/friends",
-                  <Users className="h-4 w-4 shrink-0" />,
-                  "Friends",
-                  "coral",
-                  "nav-friends",
-                )}
-              {socialEnabled(user) &&
-                navItem(
-                  "/app/battle-royale",
-                  <Swords className="h-4 w-4 shrink-0" />,
-                  "Battle Royale",
-                  "coral",
-                  "nav-battle-royale",
-                )}
-            </div>
-            <div className="gd-shell-nav-section">
-              {!isSidebarCollapsed && <p className="gd-shell-section-label">Your space</p>}
-              {navItem(
-                "/app/history",
-                <Clock className="h-4 w-4 shrink-0" />,
-                "History",
-                "slate",
-                "nav-history",
-              )}
-              {navAction(
-                navMoreOpen ? (
-                  <ChevronUp className="h-4 w-4 shrink-0" />
-                ) : (
-                  <MoreHorizontal className="h-4 w-4 shrink-0" />
-                ),
-                "More",
-                () => setNavMoreOpen((open) => !open),
-                "slate",
-                !navMoreOpen && !profile?.personalization_background,
-                navMoreOpen,
-              )}
-              {navMoreOpen && (
-                <>
-                  {navAction(
-                    <Sparkles className="h-4 w-4 shrink-0" />,
-                    "Personalize",
-                    () => setPersonalizeOpen(true),
-                    "violet",
-                    !profile?.personalization_background,
-                  )}
-                  {navItem("/app/feedback", <Heart className="h-4 w-4 shrink-0" />, "Feedback")}
-                  {profile?.is_admin &&
-                    navItem(
-                      "/app/admin",
-                      <ShieldCheck className="h-4 w-4 shrink-0" />,
-                      "Admin",
-                      "amber",
-                    )}
-                </>
-              )}
-            </div>
+        <button
+          type="button"
+          className="gd-sb-new"
+          onClick={openNewChat}
+          aria-label={collapsed ? "New question" : undefined}
+          title={collapsed ? "New question" : undefined}
+        >
+          <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {!collapsed && <span>New question</span>}
+        </button>
+
+        <div className="gd-sb-scroll gd-no-scrollbar">
+          <nav className="gd-sb-group" aria-label="Study">
+            {!collapsed && <p className="gd-sb-label">Study</p>}
+            {STUDY_LINKS.map((link) => sbLink(link, collapsed))}
           </nav>
 
-          {/* "Recent" - the app's only chat history now that the chat page's
-              own sidebar is gone, so it carries that sidebar's date grouping
-              (Today / Yesterday / … / Older), its delete control and its
-              empty + guest states rather than a flat capped list. */}
-          {!isSidebarCollapsed && (
-            <div className="gd-shell-history px-3 pb-4 pt-4">
-              <p className="gd-shell-section-label">Recent conversations</p>
-              {recentConvos.length === 0 ? (
-                <div className="gd-shell-empty-history">
-                  <MessageSquare className="h-4 w-4" />
-                  <p>
-                    {isGuest
-                      ? "Guest chats are not saved."
-                      : "Your conversations will appear here."}
-                  </p>
-                </div>
+          <div className="gd-sb-group">
+            {collapsed ? (
+              COMPETE_LINKS.map((link) => sbLink(link, true))
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="gd-sb-fold"
+                  aria-expanded={showCompete}
+                  aria-controls={`gd-sb-compete-${variant}`}
+                  onClick={() => setCompeteOpen((open) => !open)}
+                >
+                  <span>
+                    Compete · {gamification.points.toLocaleString()} pts ·{" "}
+                    {gamification.currentStreak}-day streak
+                  </span>
+                  <ChevronDown
+                    className="h-3.5 w-3.5 shrink-0 transition-transform"
+                    style={{ transform: showCompete ? "rotate(180deg)" : undefined }}
+                    aria-hidden="true"
+                  />
+                </button>
+                {showCompete && (
+                  <div id={`gd-sb-compete-${variant}`} className="gd-sb-group">
+                    {COMPETE_LINKS.map((link) => sbLink(link, false))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {collapsed ? (
+            sbLink(
+              { to: "/app/history", label: "All history", icon: Clock, tour: "nav-history" },
+              true,
+            )
+          ) : (
+            <div className="gd-sb-group gd-sb-recent">
+              <p className="gd-sb-label">Recent</p>
+              {recent.length === 0 ? (
+                <p className="gd-sb-empty">
+                  {isGuest ? "Guest chats are not saved." : "Your conversations will appear here."}
+                </p>
               ) : (
-                <div className="space-y-3">
-                  <SidebarConvoGroup
-                    title="Today"
-                    items={groupedRecentConvos.today}
-                    activeId={activeConvoId}
-                    onDelete={deleteConversation}
-                  />
-                  <SidebarConvoGroup
-                    title="Yesterday"
-                    items={groupedRecentConvos.yesterday}
-                    activeId={activeConvoId}
-                    onDelete={deleteConversation}
-                  />
-                  <SidebarConvoGroup
-                    title="This week"
-                    items={groupedRecentConvos.thisWeek}
-                    activeId={activeConvoId}
-                    onDelete={deleteConversation}
-                  />
-                  <SidebarConvoGroup
-                    title="This month"
-                    items={groupedRecentConvos.thisMonth}
-                    activeId={activeConvoId}
-                    onDelete={deleteConversation}
-                  />
-                  <SidebarConvoGroup
-                    title="Older"
-                    items={groupedRecentConvos.older}
-                    activeId={activeConvoId}
-                    onDelete={deleteConversation}
-                  />
-                </div>
+                recent.map((convo) => {
+                  const title = conversationTitle(convo.title || "");
+                  return (
+                    <Link
+                      key={convo.id}
+                      to="/app/chat"
+                      search={{ c: convo.id }}
+                      title={title}
+                      aria-current={activeConvoId === convo.id ? "page" : undefined}
+                      className="gd-sb-convo"
+                    >
+                      {title}
+                    </Link>
+                  );
+                })
               )}
+              <Link to="/app/history" data-tour="nav-history" className="gd-sb-all">
+                All history
+              </Link>
             </div>
           )}
         </div>
-        {/* Account and appearance stay reachable when the navigation scrolls. */}
-        <div
-          className={`gd-shell-footer gd-no-scrollbar max-h-[48%] shrink-0 overflow-y-auto overscroll-contain border-t border-border/70 ${isSidebarCollapsed ? "flex flex-col items-center gap-2.5 px-2 py-3" : "p-3"}`}
-        >
-          {isSidebarCollapsed ? (
-            <>
-              <button
-                type="button"
-                data-tour="tour-launcher"
-                onClick={() => setTourOpen(true)}
-                title="Replay the app guide"
-                aria-label="Replay the app guide"
-                className="gd-shell-icon-button"
-              >
-                <Map className="h-4 w-4" />
-              </button>
-              <ThemeToggle />
-              <button
-                type="button"
-                onClick={async () => {
-                  if (await confirmAndSignOut()) navigate({ to: "/" });
-                }}
-                title="Sign out"
-                aria-label="Sign out"
-                className="gd-shell-icon-button"
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
-              <div className="gd-shell-rail-account flex flex-col items-center gap-2.5">
-                <span title={`${rank.rank.name} · ${gamification.points.toLocaleString()} points`}>
-                  <RankBadge rank={rank.rank} size="sm" />
-                </span>
-                {cookies.status === "ready" && (
-                  <CookieRing
-                    remaining={cookies.balance.remaining}
-                    allowance={cookies.balance.allowance}
-                    onClick={openCookieDialog}
-                    size={28}
-                  />
-                )}
-                <Link
-                  to="/app/settings"
-                  aria-current={location.pathname.startsWith("/app/settings") ? "page" : undefined}
-                  title="Settings"
-                  aria-label="Settings"
-                  className="gd-shell-icon-button"
-                >
-                  <Settings className="h-4 w-4" />
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => chooseSidebarCollapsed(false)}
-                  title={`${profile.name || "Student"} - open menu`}
-                  aria-label={`${profile.name || "Student"} - open menu`}
-                  className="rounded-xl transition-opacity hover:opacity-80"
-                >
-                  <span className="gd-profile-mark">
-                    {(profile.name || "S").slice(0, 1).toUpperCase()}
-                  </span>
-                </button>
-              </div>
-            </>
+
+        {cookies.status === "ready" &&
+          (collapsed ? (
+            <div className="gd-sb-ring">
+              <CookieRing
+                remaining={cookies.balance.remaining}
+                allowance={cookies.balance.allowance}
+                onClick={openCookieDialog}
+                size={30}
+              />
+            </div>
           ) : (
-            <>
-              {renderAccountCard()}
-              <ThemePicker className="gd-shell-theme-picker mt-3" />
-              <div className="gd-shell-account-actions mt-2">
-                <button
-                  type="button"
-                  data-tour="tour-launcher"
-                  onClick={() => setTourOpen(true)}
-                  title="Replay the app guide"
-                  className="gd-shell-footer-action"
-                >
-                  <Map className="h-3.5 w-3.5" />
-                  Guide
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (await confirmAndSignOut()) navigate({ to: "/" });
+            <button type="button" className="gd-sb-usage" onClick={openCookieDialog}>
+              <span className="gd-sb-usage-row">
+                <span>
+                  {cookies.balance.remaining} of {cookies.balance.allowance} questions left
+                </span>
+                <span className="gd-sb-dim">today</span>
+              </span>
+              <span
+                role="progressbar"
+                aria-label="Questions left today"
+                aria-valuemin={0}
+                aria-valuemax={cookies.balance.allowance}
+                aria-valuenow={cookies.balance.remaining}
+                className="gd-sb-meter"
+              >
+                <span
+                  style={{
+                    width: `${
+                      cookies.balance.allowance > 0
+                        ? Math.min(
+                            100,
+                            (cookies.balance.remaining / cookies.balance.allowance) * 100,
+                          )
+                        : 0
+                    }%`,
                   }}
-                  className="gd-shell-footer-action"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  Sign out
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowDeleteDialog(true)}
-                  title="Delete account"
-                  aria-label="Delete account"
-                  className="gd-shell-delete-action"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </>
-          )}
-        </div>
+                />
+              </span>
+            </button>
+          ))}
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              className="gd-sb-profile"
+              data-tour="tour-launcher"
+              aria-label={collapsed ? `${name} - account menu` : undefined}
+            >
+              <span className="gd-sb-avatar" aria-hidden="true">
+                {name.slice(0, 1).toUpperCase()}
+              </span>
+              {!collapsed && (
+                <>
+                  <span className="gd-sb-who">
+                    <span className="gd-sb-name">{name}</span>
+                    <span className="gd-sb-dim">{rank.rank.name}</span>
+                  </span>
+                  <ChevronUp
+                    className="h-4 w-4 shrink-0 text-[var(--gd-text-dim)]"
+                    aria-hidden="true"
+                  />
+                </>
+              )}
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            side="top"
+            align="start"
+            sideOffset={8}
+            className="gd-sb-menu w-[248px]"
+          >
+            <DropdownMenuItem asChild>
+              <Link to="/app/settings">
+                <Settings className="h-4 w-4" aria-hidden="true" />
+                Settings
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={openCookieDialog}>
+              <Gauge className="h-4 w-4" aria-hidden="true" />
+              Usage and plans
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => {
+                setMobileMenuOpen(false);
+                setTourOpen(true);
+              }}
+            >
+              <Map className="h-4 w-4" aria-hidden="true" />
+              Guide
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setPersonalizeOpen(true)}>
+              <Sparkles className="h-4 w-4" aria-hidden="true" />
+              Personalize
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <Link to="/app/feedback">
+                <Heart className="h-4 w-4" aria-hidden="true" />
+                Feedback
+              </Link>
+            </DropdownMenuItem>
+            {profile?.is_admin && (
+              <DropdownMenuItem asChild>
+                <Link to="/app/admin">
+                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                  Admin
+                </Link>
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuSeparator />
+            <div className="gd-sb-appearance">
+              <ThemePicker />
+            </div>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={async () => {
+                if (await confirmAndSignOut()) navigate({ to: "/" });
+              }}
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+              Sign out
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    );
+  };
+
+  return (
+    <div className="gd-polished-shell luxury-app-shell flex h-dvh min-h-dvh flex-col overflow-hidden bg-background md:flex-row">
+      <aside
+        aria-label="Main navigation"
+        data-collapsed={isSidebarCollapsed}
+        className={`gd-app-sidebar hidden md:flex flex-col overflow-hidden md:shrink-0 ${isSidebarCollapsed ? "md:w-[4.5rem]" : "md:w-[272px]"}`}
+      >
+        {renderSidebar("desktop")}
       </aside>
 
       <div
@@ -1179,238 +940,7 @@ function AppLayout() {
           className={`gd-mobile-menu fixed inset-y-0 left-0 z-50 flex w-[88vw] max-w-[21rem] flex-col border-r border-border/60 text-foreground shadow-[20px_0_48px_rgba(0,0,0,0.28)] transition-transform will-change-transform md:hidden ${mobileMenuOpen ? "translate-x-0 duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]" : "-translate-x-full duration-200 ease-in"}`}
           style={{ paddingTop: "env(safe-area-inset-top)" }}
         >
-          <div className="shrink-0 px-4 pb-3 pt-5">
-            <div className="gd-shell-drawer-brand-row mb-5 flex items-center justify-between gap-4">
-              <Link
-                to="/app/chat"
-                className="gd-shell-brand"
-                onClick={() => setMobileMenuOpen(false)}
-              >
-                <span className="gd-sidebar-brand luxury-brand-text">G&D</span>
-                <span className="gd-shell-brand-caption">Your study workspace</span>
-              </Link>
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(false)}
-                aria-label="Close menu"
-                className="gd-shell-icon-button"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <button
-              type="button"
-              onClick={openNewChat}
-              className="gd-shell-new-chat flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold"
-            >
-              <Plus className="h-4 w-4" />
-              New chat
-            </button>
-          </div>
-
-          {/* Navigation and history share one scroll region on short screens. */}
-          <div className="gd-no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-4">
-            <nav className="gd-shell-navigation" aria-label="Study tools">
-              <div className="gd-shell-nav-section">
-                <p className="gd-shell-section-label">Study</p>
-                <MobileDrawerNavItem
-                  active={location.pathname.startsWith("/app/chat")}
-                  icon={<MessageSquare className="h-4 w-4" />}
-                  label="Chat"
-                  onPick={() => goToMobileRoute("/app/chat")}
-                />
-                <MobileDrawerNavItem
-                  active={location.pathname.startsWith("/app/clerking")}
-                  icon={<ClipboardList className="h-4 w-4" />}
-                  label="Patient clerking"
-                  onPick={() => goToMobileRoute("/app/clerking")}
-                />
-                <MobileDrawerNavItem
-                  active={location.pathname.startsWith("/app/library")}
-                  icon={<BookOpen className="h-4 w-4" />}
-                  label="Library"
-                  onPick={() => goToMobileRoute("/app/library")}
-                  tourAnchor="nav-library"
-                />
-                <MobileDrawerNavItem
-                  active={location.pathname.startsWith("/app/studybody")}
-                  icon={<ListChecks className="h-4 w-4" />}
-                  label="Practice questions"
-                  onPick={() => goToMobileRoute("/app/studybody")}
-                  tourAnchor="nav-pq"
-                />
-                <MobileDrawerNavItem
-                  active={location.pathname.startsWith("/app/last-minute")}
-                  icon={<TimerReset className="h-4 w-4" />}
-                  label="Last Minute"
-                  onPick={() => goToMobileRoute("/app/last-minute")}
-                  tourAnchor="nav-last-minute"
-                />
-              </div>
-              <div className="gd-shell-nav-section">
-                <p className="gd-shell-section-label">Community</p>
-                <MobileDrawerNavItem
-                  active={location.pathname.startsWith("/app/leaderboard")}
-                  icon={<Trophy className="h-4 w-4" />}
-                  label="Leaderboard"
-                  onPick={() => goToMobileRoute("/app/leaderboard")}
-                  tourAnchor="nav-leaderboard"
-                />
-                {socialEnabled(user) && (
-                  <MobileDrawerNavItem
-                    active={location.pathname.startsWith("/app/friends")}
-                    icon={<Users className="h-4 w-4" />}
-                    label="Friends"
-                    onPick={() => goToMobileRoute("/app/friends")}
-                    tourAnchor="nav-friends"
-                  />
-                )}
-                {socialEnabled(user) && (
-                  <MobileDrawerNavItem
-                    active={location.pathname.startsWith("/app/battle-royale")}
-                    icon={<Swords className="h-4 w-4" />}
-                    label="Battle Royale"
-                    onPick={() => goToMobileRoute("/app/battle-royale")}
-                    tourAnchor="nav-battle-royale"
-                  />
-                )}
-              </div>
-              <div className="gd-shell-nav-section">
-                <p className="gd-shell-section-label">Your space</p>
-                <MobileDrawerNavItem
-                  active={location.pathname.startsWith("/app/history")}
-                  icon={<Clock className="h-4 w-4" />}
-                  label="History"
-                  onPick={() => goToMobileRoute("/app/history")}
-                  tourAnchor="nav-history"
-                />
-                <MobileDrawerNavItem
-                  active={false}
-                  expanded={navMoreOpen}
-                  icon={
-                    navMoreOpen ? (
-                      <ChevronUp className="h-4 w-4" />
-                    ) : (
-                      <MoreHorizontal className="h-4 w-4" />
-                    )
-                  }
-                  label="More"
-                  dot={!navMoreOpen && !profile?.personalization_background}
-                  onPick={() => setNavMoreOpen((open) => !open)}
-                />
-                {navMoreOpen && (
-                  <>
-                    <MobileDrawerNavItem
-                      active={false}
-                      icon={<Sparkles className="h-4 w-4" />}
-                      label="Personalize"
-                      dot={!profile?.personalization_background}
-                      onPick={() => {
-                        setMobileMenuOpen(false);
-                        setPersonalizeOpen(true);
-                      }}
-                    />
-                    <MobileDrawerNavItem
-                      active={location.pathname.startsWith("/app/feedback")}
-                      icon={<Heart className="h-4 w-4" />}
-                      label="Feedback"
-                      onPick={() => goToMobileRoute("/app/feedback")}
-                    />
-                    {profile?.is_admin && (
-                      <MobileDrawerNavItem
-                        active={location.pathname.startsWith("/app/admin")}
-                        icon={<ShieldCheck className="h-4 w-4" />}
-                        label="Admin"
-                        onPick={() => goToMobileRoute("/app/admin")}
-                      />
-                    )}
-                  </>
-                )}
-              </div>
-            </nav>
-            <div className="gd-shell-history mt-4 pt-4">
-              <p className="gd-shell-section-label">Recent conversations</p>
-              {recentConvos.length === 0 ? (
-                <div className="gd-shell-empty-history">
-                  <MessageSquare className="h-4 w-4" />
-                  <p>
-                    {isGuest
-                      ? "Guest chats are not saved."
-                      : "Your conversations will appear here."}
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {(
-                    [
-                      ["Today", groupedRecentConvos.today],
-                      ["Yesterday", groupedRecentConvos.yesterday],
-                      ["This week", groupedRecentConvos.thisWeek],
-                      ["This month", groupedRecentConvos.thisMonth],
-                      ["Older", groupedRecentConvos.older],
-                    ] as const
-                  ).map(([title, items]) => (
-                    <MobileConvoGroup
-                      key={title}
-                      title={title}
-                      items={items}
-                      activeId={activeConvoId}
-                      onPick={(id) => {
-                        navigate({ to: "/app/chat", search: { c: id } });
-                        setMobileMenuOpen(false);
-                      }}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div
-            className="gd-shell-footer gd-no-scrollbar max-h-[45%] shrink-0 overflow-y-auto border-t border-border/50 px-3 py-3"
-            style={{ paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom))" }}
-          >
-            {renderAccountCard()}
-            <ThemePicker className="gd-shell-theme-picker mt-3" />
-            <div className="gd-shell-account-actions mt-2">
-              <button
-                type="button"
-                data-tour="tour-launcher"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  setTourOpen(true);
-                }}
-                className="gd-shell-footer-action"
-              >
-                <Map className="h-3.5 w-3.5" />
-                Guide
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  if (!(await confirmAndSignOut())) return;
-                  setMobileMenuOpen(false);
-                  navigate({ to: "/" });
-                }}
-                className="gd-shell-footer-action"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                Sign out
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  setShowDeleteDialog(true);
-                }}
-                title="Delete account"
-                aria-label="Delete account"
-                className="gd-shell-delete-action"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
+          {renderSidebar("drawer")}
         </aside>
 
         <main
@@ -1501,158 +1031,5 @@ function AppLayout() {
         onCloseMobileNav={() => setMobileMenuOpen(false)}
       />
     </div>
-  );
-}
-
-function MobileDrawerNavItem({
-  active,
-  icon,
-  label,
-  onPick,
-  tourAnchor,
-  dot = false,
-  expanded,
-}: {
-  active: boolean;
-  icon: ReactNode;
-  label: string;
-  onPick: () => void;
-  // On mobile the drawer holds the only copy of these entries, so the tour
-  // spotlights them here instead of in the (hidden) sidebar.
-  tourAnchor?: string;
-  /** The quiet unset marker - a small accent pip on the icon, no badge or count. */
-  dot?: boolean;
-  /** Only passed by a row that discloses others, so the fold is announced. */
-  expanded?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      data-tour={tourAnchor}
-      onClick={onPick}
-      aria-expanded={expanded}
-      aria-current={active ? "page" : undefined}
-      className={`gd-shell-drawer-nav-item ${active ? "is-active" : ""} flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium transition-colors ${
-        active
-          ? "text-foreground"
-          : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"
-      }`}
-    >
-      <span className="relative flex shrink-0 items-center">
-        {icon}
-        {dot && (
-          <span
-            aria-hidden="true"
-            className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-pop"
-          />
-        )}
-      </span>
-      <span>{label}</span>
-    </button>
-  );
-}
-
-// One dated block of the desktop sidebar's chat history. Ported from the chat
-// page's ConvoGroup, with two deliberate changes: the row is a <Link> (so the
-// browser's open-in-new-tab / middle-click still work, which the old <div
-// onClick> broke), and the delete button is a SIBLING of that link rather than
-// nested inside it - a button inside an anchor is invalid HTML and swallows
-// keyboard activation.
-function SidebarConvoGroup({
-  title,
-  items,
-  activeId,
-  onDelete,
-}: {
-  title: string;
-  items: ConversationRow[];
-  activeId?: string;
-  onDelete: (id: string) => void;
-}) {
-  if (items.length === 0) return null;
-
-  return (
-    <section>
-      <p className="gd-shell-history-date px-3 pb-1">{title}</p>
-      <ul className="space-y-0.5">
-        {items.map((convo) => {
-          const label = convo.title || "New conversation";
-          const active = activeId === convo.id;
-          return (
-            <li key={convo.id} className="group/convo relative">
-              <Link
-                to="/app/chat"
-                search={{ c: convo.id }}
-                title={label}
-                aria-current={active ? "page" : undefined}
-                className={`gd-shell-conversation block truncate rounded-lg py-2 pl-3 pr-8 text-[12px] transition-colors ${
-                  active
-                    ? "bg-foreground/[0.07] text-foreground"
-                    : "text-muted-foreground hover:bg-foreground/[0.045] hover:text-foreground"
-                }`}
-              >
-                {label}
-              </Link>
-              <button
-                type="button"
-                onClick={() => onDelete(convo.id)}
-                title="Delete chat"
-                aria-label={`Delete chat: ${label}`}
-                // Hidden until the row is hovered, but always reachable by
-                // keyboard - focus-visible brings it back.
-                className="absolute right-1 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:bg-foreground/[0.06] hover:text-destructive focus-visible:opacity-100 group-hover/convo:opacity-100"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
-function MobileConvoGroup({
-  title,
-  items,
-  activeId,
-  onPick,
-}: {
-  title: string;
-  items: ConversationRow[];
-  activeId?: unknown;
-  onPick: (id: string) => void;
-}) {
-  if (items.length === 0) return null;
-
-  return (
-    <section className="w-full">
-      <p className="gd-shell-history-date px-3 pb-1">{title}</p>
-      <div className="space-y-0.5">
-        {items.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => onPick(item.id)}
-            aria-current={activeId === item.id ? "page" : undefined}
-            className={`gd-shell-conversation w-full rounded-lg px-3 py-2.5 text-left text-xs transition-colors ${
-              activeId === item.id
-                ? "text-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <span className="block truncate font-medium">{item.title || "New conversation"}</span>
-            {item.updated_at && (
-              <span className="mt-0.5 block text-[10px] text-muted-foreground">
-                {new Date(item.updated_at).toLocaleDateString(undefined, {
-                  month: "short",
-                  day: "numeric",
-                })}
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
-    </section>
   );
 }
