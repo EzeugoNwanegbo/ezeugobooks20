@@ -185,10 +185,10 @@ const ONE_SOURCE_PER_DOCUMENT = `ONE "Source:" LINE PER DOCUMENT. When several p
 // sentence is the book's own words in quote marks with its page right after it.
 // The app checks every quoted sentence against the excerpts; one it cannot find
 // loses its quote marks (the page stays), so a paraphrase is never shown as a quote.
-const EXACT_QUOTE_RULE = `INLINE EXACT QUOTES. Whenever a sentence in the answer states a fact taken from the excerpts, write that sentence as the book's own words in double quotes, followed immediately by the page it came from, inside the paragraph or bullet where it belongs:
-"<words copied exactly from the excerpt>" (PDF page N)
-or, when the excerpt label gives a book page too: "<exact words>" (PDF page N, book page M).
-Copy the words character for character: do not fix spelling, do not reword, do not join sentences from different places (use "..." where you skip words). Keep each quote under 40 words. Your own explanation, analogies and general knowledge stay outside quote marks and carry no page. Never put quote marks around words that are not in the excerpts.`;
+const EXACT_QUOTE_RULE = `INLINE EXACT QUOTES. Whenever a sentence in the answer states a fact taken from the excerpts, write that sentence as the book's own words in double quotes, followed immediately by the document it came from and the page, inside the paragraph or bullet where it belongs:
+"<words copied exactly from the excerpt>" (<document name>, PDF page N)
+or, when the excerpt label gives a book page too: "<exact words>" (<document name>, PDF page N, book page M).
+Use the document name exactly as it appears in that document's "=== DOCUMENT:" header, so the student can tell which file each quote is from. Copy the words character for character: do not fix spelling, do not reword, do not join sentences from different places (use "..." where you skip words). Keep each quote under 40 words. Your own explanation, analogies and general knowledge stay outside quote marks and carry no citation. Never put quote marks around words that are not in the excerpts.`;
 const DEEPSEEK_CHAT_TIMEOUT_MS = 75_000;
 const DEEPSEEK_DOCUMENT_TIMEOUT_MS = 95_000;
 const GPT_REWRITE_START_TIMEOUT_MS = 45_000;
@@ -642,7 +642,7 @@ The student wants connections drawn ACROSS subjects/folders.
 5. Only after genuinely checking every excerpt, if the relevant info is truly not in the files, say so plainly in the answer before adding anything from general knowledge. Do not give up early.`
     : `3. Start with "Exact answer:" and give the answer in one or two clear sentences.
 4. Then write "Where found:" and list document names plus page numbers wherever available, copying BOTH numbers when a label shows "[Page 47 | Book page 23]" (PDF sheet and the page printed on the page). If an excerpt has no page number, give the document name alone - never cite an internal chunk or excerpt index.
-5. Then write "Exact quotes:" and copy, word for word, every sentence from the excerpts that the answer relies on, each in double quotes followed by its page label. Do not correct or reword them - they are shown to the student as the book's own words.
+5. Then write "Exact quotes:" and copy, word for word, every sentence from the excerpts that the answer relies on, each in double quotes followed by its document name and page label. Do not correct or reword them - they are shown to the student as the book's own words.
 5b. Then write "Evidence:" and include the remaining relevant facts with source labels.
 6. Only after genuinely checking every excerpt, if the relevant info is truly not in the files, clearly say "I could not find an exact hit in your files" before adding any "[General knowledge]". Do not give up early.
 7. Do not apply Simplified, Detailed, Detailed+, or Storytelling style. A later step will do the final explanation.`;

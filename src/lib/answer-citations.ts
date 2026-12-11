@@ -146,9 +146,9 @@ const QUOTE_LINE = /^\s*>\s*(?:[*_]{1,2})?["“](.+?)["”](?:[*_]{1,2})?(.*)$/;
  * must each be found. Blockquotes that are not quotations (no quote marks)
  * are not touched.
  */
-// "exact words" (PDF page 360) / “…” (Page 12) / "…" (PDF page 3, book page 1)
+// "exact words" (Book.pdf, PDF page 360, book page 345) / “…” (Page 12)
 const INLINE_QUOTE =
-  /(\*{0,2})["“]([^"“”\n]{8,}?)["”](\*{0,2})(\s*\((?:pdf\s+)?pages?\s[^)\n]*\))/gi;
+  /(\*{0,2})["“]([^"“”\n]{8,}?)["”](\*{0,2})(\s*\((?:[^()\n]*?,\s*)?(?:pdf\s+|book\s+)?pages?\s[^)\n]*\))/gi;
 
 function foundIn(haystack: string, quote: string): boolean {
   const parts = quote
