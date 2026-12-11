@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { sections, generateClerking, draftText, clerkingAvailable } from "@/lib/clerking";
 import type { Draft, Intake, SectionId } from "@/lib/clerking";
 import { useClerkingVoice } from "@/lib/use-clerking-voice";
+import { isNativeApp } from "@/lib/native";
 import "./clerking.css";
 
 const empty = (): Intake => ({
@@ -165,7 +166,15 @@ export function ClerkingPage() {
             Speak through the history. Prepare an editable draft in your clerking format.
           </p>
         </div>
-        <button className="clerk-button" disabled={busy} onClick={reset}>
+        {/* Disabled (and visibly so) while there is nothing to clear, so the
+            button never looks unresponsive. Google Play flags taps that do
+            nothing (Broken Functionality: unresponsive UI elements). */}
+        <button
+          className="clerk-button"
+          disabled={busy || (isNativeApp() && !hasAnswers && !draft && step === 0 && !consent)}
+          onClick={reset}
+          title={hasAnswers || draft ? "Start a new patient" : "Nothing to clear yet"}
+        >
           New patient
         </button>
       </header>

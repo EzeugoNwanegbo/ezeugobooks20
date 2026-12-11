@@ -51,7 +51,10 @@ const diagRequested = (() => {
   }
 })();
 
-if (isNativeApp() || diagRequested) {
+// Opt-in only. It used to run on every native launch, so real users (and Play's
+// reviewers) saw a black "DIAG" panel over the top half of the screen whenever
+// they focused a field. Debug builds can still turn it on with `?diag=1`.
+if (diagRequested) {
   void import("./lib/native-diagnostics").then(({ initNativeDiagnostics }) =>
     initNativeDiagnostics(),
   );
@@ -70,8 +73,12 @@ if (typeof window !== "undefined") {
 if (typeof window !== "undefined") {
   // In the native app we can't open a console, so paint runtime errors as an
   // on-screen banner the user can screenshot. Web (production) only logs.
+  // Opt-in (`?diag=1`) only. Shown by default it sat at the top of the screen on
+  // the highest layer, covering the menu and New chat buttons until tapped, so
+  // any harmless background rejection made the app look broken. Errors are
+  // still logged to the console (adb logcat) below.
   const showErrorBanner = (label: string, detail: unknown) => {
-    if (!isNativeApp()) return;
+    if (!isNativeApp() || !diagRequested) return;
     try {
       const text =
         detail instanceof Error ? `${detail.message}\n${detail.stack ?? ""}` : String(detail);
