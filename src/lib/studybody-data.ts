@@ -28,6 +28,7 @@ type DbQuery = PromiseLike<DbResult> & {
   in: (column: string, values: unknown[]) => DbQuery;
   order: (column: string, options?: { ascending?: boolean }) => DbQuery;
   range: (from: number, to: number) => DbQuery;
+  limit: (count: number) => DbQuery;
   lte: (column: string, value: unknown) => DbQuery;
   gte: (column: string, value: unknown) => DbQuery;
   insert: (values: unknown) => DbQuery;

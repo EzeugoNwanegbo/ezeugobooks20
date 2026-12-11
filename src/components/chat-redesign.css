@@ -1,0 +1,286 @@
+/* Chat home and input box (redesign phase 3). Tokens from page-reader.css. */
+@import "./page-reader.css";
+
+.gd-chat-header h1 {
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+.gd-chat-disclaimer {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px !important;
+  letter-spacing: 0 !important;
+  color: var(--gd-text-dim) !important;
+  text-transform: none;
+}
+@media (max-width: 640px) {
+  .gd-chat-disclaimer {
+    display: none;
+  }
+}
+
+/* ── The one input box ─────────────────────────────────────────────────── */
+.gd-input-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 12px 10px;
+  border-radius: 18px;
+  border: 1px solid var(--gd-line);
+  background: var(--gd-surface);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.18);
+  transition: border-color 300ms var(--gd-ease);
+}
+.gd-input-box:focus-within {
+  border-color: #4a3d28;
+}
+.gd-input-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.gd-input-top::-webkit-scrollbar {
+  display: none;
+}
+.gd-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  max-width: 260px;
+  min-height: 36px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid #4a3d28;
+  background: #17140f;
+  color: var(--gd-text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.gd-scope svg:first-child {
+  color: var(--gd-accent);
+}
+.gd-file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  max-width: 240px;
+  min-height: 36px;
+  padding: 0 4px 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--gd-line);
+  color: #c9c0b2;
+  font-size: 13px;
+}
+.gd-file-chip button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--gd-text-muted);
+  cursor: pointer;
+  position: relative;
+}
+/* 44px target without a 44px-tall chip. */
+.gd-file-chip button::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+.gd-file-chip button:hover {
+  background: rgba(233, 224, 209, 0.08);
+  color: var(--gd-text);
+}
+.gd-input-note {
+  font-size: 12px;
+  color: var(--gd-text-dim);
+}
+.gd-input-text {
+  width: 100%;
+  min-height: 52px;
+  max-height: 220px;
+  resize: none;
+  border: 0;
+  background: transparent;
+  color: var(--gd-text);
+  font: inherit;
+  font-size: 18px;
+  line-height: 1.5;
+  padding: 6px 4px;
+  outline: none;
+}
+.gd-input-text::placeholder {
+  color: var(--gd-text-dim);
+}
+@media (max-width: 640px) {
+  .gd-input-text {
+    font-size: 16px;
+    min-height: 44px;
+  }
+}
+.gd-input-bottom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.gd-style-switch {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: #070707;
+}
+.gd-style-switch button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--gd-text-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  position: relative;
+  transition:
+    background-color 300ms var(--gd-ease),
+    color 300ms var(--gd-ease);
+}
+.gd-style-switch button::after {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
+}
+.gd-style-switch button[aria-pressed="true"] {
+  background: var(--gd-text);
+  color: #111;
+}
+@media (max-width: 480px) {
+  .gd-input-bottom {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .gd-style-switch {
+    min-width: 0;
+    gap: 2px;
+    padding: 3px;
+  }
+  .gd-style-switch button {
+    padding: 0 8px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+}
+:is(.gd-scope, .gd-file-chip button, .gd-style-switch button, .gd-pickup-item):focus-visible {
+  outline: 2px solid var(--gd-accent);
+  outline-offset: 2px;
+}
+
+/* ── Pick up where you left off ────────────────────────────────────────── */
+.gd-pickup {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gd-pickup-label {
+  margin: 0;
+  font-family: var(--gd-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gd-text-dim);
+}
+.gd-pickup-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+.gd-pickup-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--gd-line);
+  background: var(--gd-surface-2);
+  color: var(--gd-text);
+  text-decoration: none;
+  transition: border-color 300ms var(--gd-ease);
+}
+.gd-pickup-item:hover {
+  border-color: #6b5835;
+}
+.gd-pickup-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.gd-pickup-title {
+  font-size: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gd-pickup-meta {
+  font-size: 13px;
+  color: var(--gd-text-dim);
+}
+.gd-pickup-action {
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--gd-accent);
+}
+
+/* Light skins */
+:is(.light, .brutal) .gd-input-box {
+  background: var(--card);
+  border-color: var(--border);
+}
+:is(.light, .brutal) .gd-input-text {
+  color: var(--foreground);
+}
+:is(.light, .brutal) .gd-scope {
+  background: color-mix(in srgb, var(--gd-accent) 16%, var(--card));
+  color: var(--foreground);
+}
+:is(.light, .brutal) .gd-scope svg:first-child,
+:is(.light, .brutal) .gd-pickup-action {
+  color: #6f5637;
+}
+:is(.light, .brutal) .gd-file-chip {
+  color: var(--foreground);
+}
+:is(.light, .brutal) .gd-style-switch {
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+}
+:is(.light, .brutal) .gd-style-switch button[aria-pressed="true"] {
+  background: var(--foreground);
+  color: var(--background);
+}
+:is(.light, .brutal) .gd-pickup-item {
+  color: var(--foreground);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gd-input-box,
+  .gd-style-switch button,
+  .gd-pickup-item {
+    transition: none;
+  }
+}
