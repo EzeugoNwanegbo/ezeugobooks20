@@ -2435,6 +2435,15 @@ export function ChatPage() {
   };
 
   const newChat = () => {
+    // Already on an empty chat: there is nothing to reset, but the tap must
+    // still visibly respond. Google Play rejected a build because "+" did
+    // nothing here (Broken Functionality: unresponsive UI elements).
+    if (messages.length === 0 && !streaming) {
+      setInput("");
+      textareaRef.current?.focus();
+      toast("You're already in a new chat", { description: "Type your question below." });
+      return;
+    }
     chatAbortRef.current?.abort();
     activeSendConversationRef.current = null;
     const emptySession: PersistedChatSession = {
