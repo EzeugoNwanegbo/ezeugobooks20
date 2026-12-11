@@ -1120,7 +1120,7 @@ function AppLayout() {
         <button
           type="button"
           onClick={() => setMobileMenuOpen((open) => !open)}
-          className="inline-flex h-11 w-11 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
+          className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
           aria-expanded={mobileMenuOpen}
           aria-controls="gd-mobile-workspace-menu"
           aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
@@ -1148,7 +1148,7 @@ function AppLayout() {
           <button
             type="button"
             onClick={openNewChat}
-            className="inline-flex h-11 w-11 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
             aria-label="New chat"
             title="New chat"
           >

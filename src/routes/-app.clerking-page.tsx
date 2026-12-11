@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { sections, generateClerking, draftText, clerkingAvailable } from "@/lib/clerking";
 import type { Draft, Intake, SectionId } from "@/lib/clerking";
 import { useClerkingVoice } from "@/lib/use-clerking-voice";
+import { isNativeApp } from "@/lib/native";
 import "./clerking.css";
 
 const empty = (): Intake => ({
@@ -170,7 +171,7 @@ export function ClerkingPage() {
             nothing (Broken Functionality: unresponsive UI elements). */}
         <button
           className="clerk-button"
-          disabled={busy || (!hasAnswers && !draft && step === 0 && !consent)}
+          disabled={busy || (isNativeApp() && !hasAnswers && !draft && step === 0 && !consent)}
           onClick={reset}
           title={hasAnswers || draft ? "Start a new patient" : "Nothing to clear yet"}
         >

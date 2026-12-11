@@ -4083,3 +4083,40 @@ html.gd-low-power [style*="gd-dot-wave"] {
 .gd-legal-footer a:hover {
   color: var(--foreground);
 }
+
+/* ---------------------------------------------------------------------------
+   Android app only (html.gd-native-app is set by initNativeShell). The website
+   is unaffected by everything below.
+
+   Google Play rejected a build under the Broken Functionality policy for
+   "unresponsive UI elements". Two app-wide causes are handled here:
+
+   1. Tap targets. Android asks for 48dp; many icon buttons, chips and tabs were
+      32-38px, so taps near their edge missed. Grow the hit area to at least
+      44px without changing the icons themselves.
+   2. Closing dialogs. Radix keeps an overlay mounted while it fades out, and
+      that invisible full-screen layer swallowed taps for up to ~1.5s after a
+      dialog, sheet or drawer closed. Stop it catching taps the moment it
+      starts closing.
+   ------------------------------------------------------------------------- */
+html.gd-native-app
+  :is(
+    button,
+    [role="tab"],
+    [role="button"],
+    a[class*="flex"],
+    a[class*="block"],
+    .gd-shell-mobile-brand
+  ) {
+  min-height: 44px;
+}
+html.gd-native-app :is(button, [role="button"]) {
+  min-width: 44px;
+}
+html.gd-native-app [data-state="closed"]:is(.fixed, [role="dialog"], [role="alertdialog"]) {
+  pointer-events: none !important;
+}
+html.gd-native-app .gd-shell-mobile-brand {
+  display: inline-flex;
+  align-items: center;
+}
