@@ -1,5 +1,5 @@
 import ReactMarkdown from "react-markdown";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
   BookOpen,
   Check,
@@ -9,7 +9,7 @@ import {
   Presentation,
   TimerReset,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { zipSync, strToU8 } from "fflate";
 import { LoadingDots } from "@/components/loading-dots";
@@ -188,6 +188,29 @@ function generationErrorMessage(message: string) {
   return message || "Could not generate Master Note.";
 }
 
+/** "<id>:359,360;<id>:12" → id → sorted unique PDF pages (at most MAX_PAGES). */
+function parsePageSpec(spec: string | undefined): Record<string, number[]> {
+  const out: Record<string, number[]> = {};
+  for (const part of (spec ?? "").split(";")) {
+    const [id, list] = part.split(":");
+    if (!id || !list) continue;
+    const pages = [
+      ...new Set(
+        list
+          .split(",")
+          .map(Number)
+          .filter((n) => Number.isInteger(n) && n > 0),
+      ),
+    ].sort((a, b) => a - b);
+    if (pages.length) out[id.trim()] = pages.slice(0, MAX_PAGES);
+  }
+  return out;
+}
+
+function pageListLabel(pages: number[]): string {
+  return `page${pages.length === 1 ? "" : "s"} ${pages.join(", ")}`;
+}
+
 export function LastMinutePage() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -203,6 +226,21 @@ export function LastMinutePage() {
   // never auto-collapses before a first successful generate.
   const [pickerOpen, setPickerOpen] = useState(true);
   const [pdfBusy, setPdfBusy] = useState(false);
+  // Pages chosen from a chat answer. While set, the selected files are read
+  // only at these pages - which is also what lets a file over the page limit
+  // be used.
+  const search = useSearch({ strict: false }) as { pages?: string };
+  const [pagePick, setPagePick] = useState<Record<string, number[]>>(() =>
+    parsePageSpec(search.pages),
+  );
+  const pickedIds = Object.keys(pagePick);
+  const initialPick = useRef(pickedIds);
+  const blockedReason = (doc: Doc) =>
+    pagePick[doc.id]
+      ? disabledReason(doc)?.includes("is over")
+        ? null
+        : disabledReason(doc)
+      : disabledReason(doc);
 
   useEffect(() => {
     if (!user) return;
@@ -216,7 +254,13 @@ export function LastMinutePage() {
       .then(({ data, error }) => {
         if (!active) return;
         if (error) toast.error("Couldn't load your Library documents");
-        else setDocs((data as Doc[]) ?? []);
+        else {
+          const loaded = (data as Doc[]) ?? [];
+          setDocs(loaded);
+          const known = new Set(loaded.map((doc) => doc.id));
+          const fromAnswer = initialPick.current.filter((id) => known.has(id));
+          if (fromAnswer.length) setSelected(fromAnswer.slice(0, MAX_DOCS));
+        }
         setLoading(false);
       });
     return () => {
@@ -236,11 +280,15 @@ export function LastMinutePage() {
     () => docs.filter((doc) => selected.includes(doc.id)),
     [docs, selected],
   );
-  const readyDocs = useMemo(() => docs.filter((doc) => !disabledReason(doc)), [docs]);
+  const readyDocs = useMemo(
+    () => docs.filter((doc) => !blockedReason(doc)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [docs, pagePick],
+  );
   const safeName = filenameSafe(title);
 
   const toggleDoc = (doc: Doc) => {
-    const reason = disabledReason(doc);
+    const reason = blockedReason(doc);
     if (reason) {
       toast.error(reason);
       return;
@@ -267,7 +315,16 @@ export function LastMinutePage() {
     reportCookieSpend(costFor("last_minute"));
     try {
       const { data, error } = await supabase.functions.invoke("last-minute", {
-        body: { docIds: selected },
+        body: {
+          docIds: selected,
+          ...(pickedIds.some((id) => selected.includes(id))
+            ? {
+                pages: Object.fromEntries(
+                  Object.entries(pagePick).filter(([id]) => selected.includes(id)),
+                ),
+              }
+            : {}),
+        },
       });
       if (error) {
         const context = (error as FunctionErrorWithContext).context;
@@ -397,7 +454,7 @@ export function LastMinutePage() {
               <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
                 {docs.map((doc) => {
                   const selectedDoc = selected.includes(doc.id);
-                  const reason = disabledReason(doc);
+                  const reason = blockedReason(doc);
                   const kind = fileKind(doc);
                   const isDeck = kind === "pptx";
                   return (
@@ -460,9 +517,32 @@ export function LastMinutePage() {
                 <div className="min-w-0">
                   <p className="truncate text-xs text-muted-foreground">
                     {selectedDocs.length > 0
-                      ? selectedDocs.map((doc) => doc.file_name).join(", ")
+                      ? selectedDocs
+                          .map((doc) =>
+                            pagePick[doc.id]
+                              ? `${doc.file_name} (${pageListLabel(pagePick[doc.id]!)})`
+                              : doc.file_name,
+                          )
+                          .join(", ")
                       : `${readyDocs.length} ready file${readyDocs.length === 1 ? "" : "s"} to choose from.`}
                   </p>
+                  {pickedIds.length > 0 && !generating && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPagePick({});
+                        setSelected((ids) =>
+                          ids.filter((id) => {
+                            const doc = docs.find((d) => d.id === id);
+                            return doc ? !disabledReason(doc) : false;
+                          }),
+                        );
+                      }}
+                      className="mt-1 min-h-11 text-xs font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                    >
+                      Use whole files instead of these pages
+                    </button>
+                  )}
                   {generating && (
                     <div className="mt-2 flex items-center gap-2">
                       <div className="h-1 w-28 shrink-0 overflow-hidden rounded-full bg-foreground/10">

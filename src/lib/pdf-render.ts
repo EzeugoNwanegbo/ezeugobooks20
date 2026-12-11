@@ -8,7 +8,8 @@
 // refuses to render a PDF in an iframe (it offers a download instead), and iOS
 // only shows the first page. Painting pages ourselves is the one approach that
 // behaves identically on desktop, mobile Safari and the Capacitor shell.
-import { GlobalWorkerOptions, getDocument } from "pdfjs-dist/legacy/build/pdf.js";
+import { GlobalWorkerOptions, Util, getDocument } from "pdfjs-dist/legacy/build/pdf.js";
+import { findQuote } from "@/lib/page-text-match";
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.js?url";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -103,4 +104,66 @@ export function renderPdfPage(
       task?.cancel();
     },
   };
+}
+
+export type HighlightRect = { x: number; y: number; width: number; height: number };
+
+/**
+ * Where `quote` sits on a rendered page, as boxes in CSS pixels for a page
+ * drawn `cssWidth` wide, read from the page's own text layer. Also returns the
+ * page's text so the caller can check it is the page it expected. No boxes when
+ * the quote is not on the page exactly - the caller then shows no highlight.
+ */
+export async function findQuoteOnPage(
+  pdf: RenderablePdf,
+  pageNumber: number,
+  quotes: string[],
+  cssWidth: number,
+): Promise<{ rects: HighlightRect[]; pageText: string }> {
+  const page = await pdf.getPage(pageNumber);
+  const base = page.getViewport({ scale: 1 });
+  const viewport = page.getViewport({ scale: cssWidth / base.width });
+  const content = await page.getTextContent();
+
+  type Run = { str: string; transform: number[]; width: number; start: number };
+  const runs: Run[] = [];
+  let pageText = "";
+  for (const item of content.items as {
+    str?: string;
+    transform?: number[];
+    width?: number;
+    hasEOL?: boolean;
+  }[]) {
+    if (typeof item.str !== "string" || !item.transform) continue;
+    runs.push({
+      str: item.str,
+      transform: item.transform,
+      width: item.width ?? 0,
+      start: pageText.length,
+    });
+    pageText += item.str + (item.hasEOL ? "\n" : "");
+  }
+
+  for (const quote of quotes) {
+    const range = findQuote(pageText, quote);
+    if (!range) continue;
+    const rects: HighlightRect[] = [];
+    for (const run of runs) {
+      const end = run.start + run.str.length;
+      if (end <= range.start || run.start >= range.end || run.str.length === 0) continue;
+      const from = Math.max(0, range.start - run.start) / run.str.length;
+      const to = Math.min(run.str.length, range.end - run.start) / run.str.length;
+      const tx = Util.transform(viewport.transform, run.transform);
+      const height = Math.hypot(tx[2], tx[3]);
+      const width = run.width * viewport.scale;
+      rects.push({
+        x: tx[4] + width * from,
+        y: tx[5] - height,
+        width: Math.max(2, width * (to - from)),
+        height: height * 1.15,
+      });
+    }
+    if (rects.length) return { rects, pageText };
+  }
+  return { rects: [], pageText };
 }

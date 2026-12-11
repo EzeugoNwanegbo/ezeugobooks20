@@ -10,7 +10,7 @@
 //    against the excerpts that were actually sent and drops any it cannot find.
 //    A missing quote is better than a quote the book never said.
 
-type PageSet = { pdf: number[]; book: number[]; plain: number[] };
+export type PageSet = { pdf: number[]; book: number[]; plain: number[] };
 
 const SOURCE_LINE = /^\s*(?:[*_]{1,2})?source:(?:[*_]{1,2})?\s*(.+?)\s*$/i;
 const FENCE = /^\s*(```|~~~)/;
@@ -31,7 +31,7 @@ function numbers(text: string): number[] {
 }
 
 /** "Doc.pdf, PDF page 360 (book page 345)" → doc name + page numbers. */
-function parseSource(key: string): { doc: string; pages: PageSet } | null {
+export function parseSource(key: string): { doc: string; pages: PageSet } | null {
   const m = key.match(/^(.*?),\s*((?:pdf\s+)?pages?\b.*)$/i);
   if (!m) return null;
   const doc = m[1]!.trim();

@@ -21,6 +21,23 @@ const corsHeaders = {
 
 const MAX_DOCS = 10;
 const MAX_PAGES = 100;
+
+/**
+ * The text of the given PDF pages from extracted text stamped with
+ * "[Page N]" / "[Page N | Book page M]" markers. Empty when none are found.
+ */
+function textOfPages(text: string, pages: number[]): string {
+  const wanted = new Set(pages);
+  const marker = /\[Page\s+(\d+)(?:\s*\|\s*Book page\s+\d+)?\]/g;
+  const hits = [...text.matchAll(marker)];
+  const parts: string[] = [];
+  hits.forEach((m, i) => {
+    if (!wanted.has(Number(m[1]))) return;
+    const end = i + 1 < hits.length ? hits[i + 1]!.index : text.length;
+    parts.push(text.slice(m.index, end).trim());
+  });
+  return parts.join("\n\n");
+}
 const DEEPSEEK_TIMEOUT_MS = 120_000;
 const TOTAL_EXCERPT_CHARS = 100_000;
 type FileKind = "pdf" | "pptx" | "docx" | "text" | "image";
@@ -180,11 +197,28 @@ Deno.serve(async (req: Request) => {
     const user = userData?.user;
     if (userErr || !user) return json({ error: "Invalid session." }, 401);
 
-    const body = (await readAiBody(req)) as { docIds?: string[] };
+    const body = (await readAiBody(req)) as {
+      docIds?: string[];
+      pages?: Record<string, unknown>;
+    };
     const docIds = Array.isArray(body.docIds)
       ? [...new Set(body.docIds.filter(Boolean))].slice(0, MAX_DOCS)
       : [];
     if (docIds.length === 0) return json({ error: "Choose at least one study file." }, 400);
+    // Optional: only these PDF pages of a file (the chat's "Save as Last Minute
+    // sheet" sends the pages an answer cited). The page limit then applies to
+    // the pages picked, not to the whole file.
+    const pickedPages = new Map<string, number[]>();
+    for (const [id, list] of Object.entries(body.pages ?? {})) {
+      if (!docIds.includes(id) || !Array.isArray(list)) continue;
+      const pages = [...new Set(list.map(Number).filter((n) => Number.isInteger(n) && n > 0))].sort(
+        (a, b) => a - b,
+      );
+      if (pages.length > MAX_PAGES) {
+        return json({ error: `Pick at most ${MAX_PAGES} pages per file.` }, 400);
+      }
+      if (pages.length) pickedPages.set(id, pages);
+    }
 
     const { data: docs, error: docsErr } = await admin
       .from("documents")
@@ -205,7 +239,9 @@ Deno.serve(async (req: Request) => {
       const ready = doc.extract_status === "ready" || (!doc.extract_status && hasText);
       return (
         !kind ||
-        ((kind === "pdf" || kind === "pptx") && pageCount > MAX_PAGES) ||
+        ((kind === "pdf" || kind === "pptx") &&
+          pageCount > MAX_PAGES &&
+          !pickedPages.has(doc.id)) ||
         !ready ||
         !hasText
       );
@@ -220,7 +256,11 @@ Deno.serve(async (req: Request) => {
           400,
         );
       }
-      if ((kind === "pdf" || kind === "pptx") && (invalid.page_count ?? 0) > MAX_PAGES) {
+      if (
+        (kind === "pdf" || kind === "pptx") &&
+        (invalid.page_count ?? 0) > MAX_PAGES &&
+        !pickedPages.has(invalid.id)
+      ) {
         return json(
           {
             error: `${invalid.file_name} is over ${MAX_PAGES} ${kind === "pptx" ? "slides" : "pages"}.`,
@@ -232,6 +272,44 @@ Deno.serve(async (req: Request) => {
         return json({ error: `${invalid.file_name} is still processing.` }, 409);
       }
       return json({ error: `${invalid.file_name} has no extracted text yet.` }, 409);
+    }
+
+    // extracted_text is only a preview of a long file; the full text lives in
+    // its chunks, each stamped with its pages. The view resolves a pooled copy
+    // of a shared textbook; where it does not exist the raw table is the same.
+    const pagesFromChunks = async (documentId: string, pages: number[]): Promise<string> => {
+      for (const table of ["document_chunks_effective", "document_chunks"]) {
+        const { data, error } = await admin
+          .from(table)
+          .select("chunk_index, content")
+          .eq("document_id", documentId)
+          .lte("page_start", pages[pages.length - 1])
+          .gte("page_end", pages[0])
+          .order("chunk_index", { ascending: true });
+        if (error) continue;
+        const joined = ((data ?? []) as { content: string }[]).map((r) => r.content).join("\n\n");
+        return textOfPages(joined, pages);
+      }
+      return "";
+    };
+
+    // The text of each file to summarise: whole, or only its picked pages. Done
+    // before charging, so a page range that cannot be found costs nothing.
+    const sourceText = new Map<string, string>();
+    for (const doc of rows) {
+      const pages = pickedPages.get(doc.id);
+      if (!pages) {
+        sourceText.set(doc.id, doc.extracted_text ?? "");
+        continue;
+      }
+      const picked = await pagesFromChunks(doc.id, pages);
+      if (!picked.trim()) {
+        return json(
+          { error: `Couldn't find those pages in ${doc.file_name}. Try the whole file instead.` },
+          409,
+        );
+      }
+      sourceText.set(doc.id, picked);
     }
 
     // Charge before the DeepSeek call, after every validation above that can
@@ -260,10 +338,13 @@ Deno.serve(async (req: Request) => {
       .map((doc, index) => {
         const label = `Doc ${index + 1}: ${doc.file_name}`;
         const kind = fileKind(doc);
-        const pages = doc.page_count
-          ? `${kind === "pptx" ? "Slides" : "Pages"}: ${doc.page_count}`
-          : "Length: unknown";
-        const text = sampleText(cleanText(doc.extracted_text ?? ""), perDocBudget);
+        const picked = pickedPages.get(doc.id);
+        const pages = picked
+          ? `Only these pages: ${picked.join(", ")}`
+          : doc.page_count
+            ? `${kind === "pptx" ? "Slides" : "Pages"}: ${doc.page_count}`
+            : "Length: unknown";
+        const text = sampleText(cleanText(sourceText.get(doc.id) ?? ""), perDocBudget);
         return `${label}\nType: ${kindLabel(kind)}\n${pages}\n"""${text}"""`;
       })
       .join("\n\n");

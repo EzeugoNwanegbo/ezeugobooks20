@@ -28,6 +28,8 @@ type DbQuery = PromiseLike<DbResult> & {
   in: (column: string, values: unknown[]) => DbQuery;
   order: (column: string, options?: { ascending?: boolean }) => DbQuery;
   range: (from: number, to: number) => DbQuery;
+  lte: (column: string, value: unknown) => DbQuery;
+  gte: (column: string, value: unknown) => DbQuery;
   insert: (values: unknown) => DbQuery;
   update: (values: unknown) => DbQuery;
   upsert: (values: unknown) => DbQuery;
@@ -319,6 +321,7 @@ export async function createStraightInSession({
   docCharBudget,
   onStage,
   onGenerationProgress,
+  documentsOverride,
 }: {
   userId: string;
   profile: Profile;
@@ -374,12 +377,20 @@ export async function createStraightInSession({
    * to sit silent for the whole call the way onStage alone would show it.
    */
   onGenerationProgress?: OnGenerationProgress;
+  /**
+   * Use exactly this material instead of retrieving from the files - the chat's
+   * "Practice questions from these pages" passes the pages an answer cited.
+   * Omitted: retrieval as before.
+   */
+  documentsOverride?: StudyDocument[];
 }): Promise<{ planId: string; sessionId: string }> {
   onStage?.("reading");
   const focus = topicFocus?.trim();
-  const retrieved = focus
-    ? await loadStudyDocuments(documentIds, focus)
-    : await loadStudyDocumentsSpanning(documentIds, docsMeta);
+  const retrieved = documentsOverride?.length
+    ? documentsOverride
+    : focus
+      ? await loadStudyDocuments(documentIds, focus)
+      : await loadStudyDocumentsSpanning(documentIds, docsMeta);
   const documents = docCharBudget ? sampleToBudget(retrieved, docCharBudget) : retrieved;
 
   // Only "mixed" splits the set two ways; the single-style sets ask for one kind

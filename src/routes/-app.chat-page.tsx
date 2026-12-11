@@ -1,5 +1,8 @@
 import { ChatStarters } from "@/components/chat-starters";
 import { keepVerifiedQuotes, mergeSourceLines } from "@/lib/answer-citations";
+import { AnswerSources, FromYourFiles, PageChip } from "@/components/answer-sources";
+import { PageReaderPanel, PageReaderProvider } from "@/components/page-reader";
+import { linkInlineCitations, PAGE_CHIP_HREF, sourcePagesFrom } from "@/lib/source-pages";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   Children,
@@ -75,7 +78,6 @@ import {
   Plus,
   MessageSquare,
   Network,
-  NotebookPen,
   FileDown,
   FileText,
   Search,
@@ -98,10 +100,6 @@ import {
   Loader2,
 } from "lucide-react";
 import { LoadingDots } from "@/components/loading-dots";
-
-// The notes-PDF viewer drags in pdfjs, so it loads only when a student actually
-// asks to see a PDF — not on every chat page view.
-const PdfPreview = lazy(() => importChunk(() => import("@/components/pdf-preview")));
 
 // GitHub-flavoured markdown (tables, ~~strikethrough~~, task lists, `---` rules).
 // Hoisted to a module constant so every <ReactMarkdown> shares one stable array
@@ -2580,68 +2578,119 @@ export function ChatPage() {
     messageHandlersRef.current.setAnswerVersion(assistantIndex, versionIndex);
   }, []);
 
+  // "Download as PDF" in the header (was a card under each full-notes answer):
+  // the newest Detailed+ answer in this conversation, built in the browser.
+  const notesForPdf = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const m = messages[i]!;
+      if (m.role === "assistant" && m.mode === "Detailed+" && m.content.trim()) {
+        return { content: m.content, question: messages[i - 1]?.content };
+      }
+    }
+    return null;
+  }, [messages]);
+  const [notesPdfBusy, setNotesPdfBusy] = useState(false);
+  const downloadNotesPdf = async () => {
+    if (!notesForPdf || notesPdfBusy) return;
+    setNotesPdfBusy(true);
+    try {
+      const { buildNotesPdf, downloadPdfBytes } = await importChunk(
+        () => import("@/lib/notes-pdf"),
+      );
+      const { bytes, filename } = await buildNotesPdf(
+        cleanAiResponseMarkdown(notesForPdf.content.replace(/—/g, " - ")),
+        {
+          fallbackTitle: notesForPdf.question?.trim().replace(/\s+/g, " ").slice(0, 90),
+          studentName: profile.name || undefined,
+        },
+      );
+      downloadPdfBytes(bytes, filename);
+    } catch (error) {
+      console.error("notes pdf", error);
+      toast.error("Couldn't build the PDF — try again.");
+    } finally {
+      setNotesPdfBusy(false);
+    }
+  };
+
   return (
-    <div
-      className="gd-chat-page flex h-full min-h-0 flex-1 overflow-hidden bg-background min-w-0"
-      style={ACCENT_INHERIT}
-    >
-      {/* Main column.
+    <PageReaderProvider>
+      <div
+        className="gd-chat-page flex h-full min-h-0 flex-1 overflow-hidden bg-background min-w-0"
+        style={ACCENT_INHERIT}
+      >
+        {/* Main column.
           `isolate` is load-bearing: it makes this column a stacking context so
           the aura below can sit at z-index -1 — above this column's own
           background, beneath every in-flow child — without a single sibling
           needing a z-index. */}
-      <div className="relative isolate flex min-h-0 flex-1 flex-col min-w-0">
-        {/* The Gemini-style bloom behind the centred greeting + composer. Always
+        <div className="relative isolate flex min-h-0 flex-1 flex-col min-w-0">
+          {/* The Gemini-style bloom behind the centred greeting + composer. Always
             mounted so it can fade rather than cut when the first message lands;
             see .gd-chat-aura in styles.css for the stacking and contrast notes.
             Purely decorative, so it is hidden from assistive tech. */}
-        <div
-          className="gd-chat-aura"
-          data-active={emptyChat ? "true" : "false"}
-          aria-hidden="true"
-        />
+          <div
+            className="gd-chat-aura"
+            data-active={emptyChat ? "true" : "false"}
+            aria-hidden="true"
+          />
 
-        <header className="gd-chat-header">
-          <div>
-            <span className="gd-chat-section-label">STUDY SPACE</span>
-            <h1>Ask G&amp;D</h1>
-          </div>
-          <div className="gd-chat-header-context">
-            <span>{mode === "Detailed+" ? "Study notes" : mode}</span>
-            {!emptyChat && (
-              <button type="button" onClick={newChat}>
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                New question
-              </button>
-            )}
-          </div>
-        </header>
+          <header className="gd-chat-header">
+            <div>
+              <span className="gd-chat-section-label">STUDY SPACE</span>
+              <h1>Ask G&amp;D</h1>
+            </div>
+            <div className="gd-chat-header-context">
+              <span>{mode === "Detailed+" ? "Study notes" : mode}</span>
+              {notesForPdf && !streaming && (
+                <button
+                  type="button"
+                  onClick={downloadNotesPdf}
+                  disabled={notesPdfBusy}
+                  aria-label="Download these study notes as a PDF"
+                >
+                  {notesPdfBusy ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <FileDown className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  Download as PDF
+                </button>
+              )}
+              {!emptyChat && (
+                <button type="button" onClick={newChat}>
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  New question
+                </button>
+              )}
+            </div>
+          </header>
 
-        {/* Messages */}
-        {/* On a blank chat the scroller shrinks to its content (usually nothing)
+          {/* Messages */}
+          {/* On a blank chat the scroller shrinks to its content (usually nothing)
             so the composer block below can take the remaining height and centre
             itself; with messages it is the usual flex-1 scroll area. */}
-        <div
-          ref={scrollerRef}
-          className={`gd-chat-glow min-h-0 overflow-y-auto ${emptyChat ? "shrink" : "flex-1"}`}
-        >
           <div
-            ref={transcriptRef}
-            className="gd-chat-transcript mx-auto max-w-3xl px-3 pt-4 sm:px-4 md:px-8 md:pt-8"
-            style={{ paddingBottom: emptyChat ? 0 : (composerHeight || 150) + 24 }}
+            ref={scrollerRef}
+            className={`gd-chat-glow min-h-0 overflow-y-auto ${emptyChat ? "shrink" : "flex-1"}`}
           >
-            {/* A blank chat is blank. The personalization panel used to open
+            <div
+              ref={transcriptRef}
+              className="gd-chat-transcript mx-auto max-w-3xl px-3 pt-4 sm:px-4 md:px-8 md:pt-8"
+              style={{ paddingBottom: emptyChat ? 0 : (composerHeight || 150) + 24 }}
+            >
+              {/* A blank chat is blank. The personalization panel used to open
                 here on a new chat, which meant the cleanest screen in the
                 product greeted you with a form before you had asked anything.
                 Personalize still lives in the sidebar, where a student reaches
                 for it when they actually want it. */}
-            {loadingConvo && messages.length === 0 ? (
-              <div className="flex justify-center py-12">
-                <LoadingDots size="md" className="text-primary" />
-              </div>
-            ) : messages.length === 0 ? null : (
-              <div className="space-y-8 sm:space-y-10">
-                {/* Every prop below has to hold its identity between reveal
+              {loadingConvo && messages.length === 0 ? (
+                <div className="flex justify-center py-12">
+                  <LoadingDots size="md" className="text-primary" />
+                </div>
+              ) : messages.length === 0 ? null : (
+                <div className="space-y-8 sm:space-y-10">
+                  {/* Every prop below has to hold its identity between reveal
                     ticks or the React.memo on <Message> is a no-op that still
                     costs a comparison. The ones that are not primitives:
                     `m` keeps its identity because the reveal loop replaces only
@@ -2659,65 +2708,65 @@ export function ChatPage() {
                     a new answer starts, and a custom comparator that forgot
                     that would freeze a bubble mid-stream with no error to show
                     for it. Comparing every prop catches it for free. */}
-                {messages.map((m, i) => (
-                  <div key={i} className="gd-msg-in">
-                    <Message
-                      index={i}
-                      msg={m}
-                      profile={profile}
-                      mode={mode}
-                      // The question above this answer, used to title its PDF
-                      // when the notes have no heading of their own.
-                      question={m.role === "assistant" ? messages[i - 1]?.content : undefined}
-                      isLast={i === messages.length - 1}
-                      streaming={streaming && i === messages.length - 1}
-                      canEdit={!streaming}
-                      hasDocuments={selectedDocs.length > 0}
-                      documentNames={selectedDocNames}
-                      webSearch={webSearch}
-                      // Only the newest bubble renders a loader, so only it
-                      // needs these. Every other row gets a stable `undefined`
-                      // and stays memoised while frames land.
-                      serverSteps={i === messages.length - 1 ? serverSteps : undefined}
-                      onEditUserMessage={handleEditUserMessage}
-                      onRegenerate={handleRegenerateAnswer}
-                      onVersionChange={handleAnswerVersionChange}
-                    />
-                  </div>
-                ))}
-              </div>
-            )}
+                  {messages.map((m, i) => (
+                    <div key={i} className="gd-msg-in">
+                      <Message
+                        index={i}
+                        msg={m}
+                        profile={profile}
+                        mode={mode}
+                        // The question above this answer, used to title its PDF
+                        // when the notes have no heading of their own.
+                        question={m.role === "assistant" ? messages[i - 1]?.content : undefined}
+                        isLast={i === messages.length - 1}
+                        streaming={streaming && i === messages.length - 1}
+                        canEdit={!streaming}
+                        hasDocuments={selectedDocs.length > 0}
+                        documentNames={selectedDocNames}
+                        webSearch={webSearch}
+                        // Only the newest bubble renders a loader, so only it
+                        // needs these. Every other row gets a stable `undefined`
+                        // and stays memoised while frames land.
+                        serverSteps={i === messages.length - 1 ? serverSteps : undefined}
+                        onEditUserMessage={handleEditUserMessage}
+                        onRegenerate={handleRegenerateAnswer}
+                        onVersionChange={handleAnswerVersionChange}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
-        </div>
 
-        {/* Composer */}
-        <div
-          ref={composerRef}
-          className={
-            emptyChat
-              ? // Blank chat: in normal flow, taking the leftover height and
-                // centring the greeting + input as one group.
-                "gd-chat-empty-composer relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-[max(0.35rem,env(safe-area-inset-bottom))] pt-5 sm:px-4 md:px-8 md:pb-[max(0.75rem,env(safe-area-inset-bottom))]"
-              : // The hidden offset stops SHORT of the composer's full height on
-                // purpose: it used to be `100% + 1rem`, which put the whole
-                // block, handle and all, past the bottom edge with no way back
-                // except scrolling the transcript the other way. It now parks
-                // with the grab handle still on screen, so the gesture that put
-                // it away always has something to pull back up.
-                `pointer-events-none absolute bottom-0 left-0 right-0 z-10 px-3 pb-[max(0.35rem,env(safe-area-inset-bottom))] pt-5 sm:px-4 md:px-8 md:pb-[max(0.75rem,env(safe-area-inset-bottom))] transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
-                  hideComposer ? "translate-y-[calc(100%-2.75rem)]" : "translate-y-0"
-                }`
-          }
-          onPointerDown={onComposerPointerDown}
-          onPointerMove={onComposerPointerMove}
-          onPointerUp={onComposerPointerEnd}
-          onPointerCancel={onComposerPointerEnd}
-        >
-          {/* Outside the composer anchor on purpose: the guided tour spotlights
+          {/* Composer */}
+          <div
+            ref={composerRef}
+            className={
+              emptyChat
+                ? // Blank chat: in normal flow, taking the leftover height and
+                  // centring the greeting + input as one group.
+                  "gd-chat-empty-composer relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-[max(0.35rem,env(safe-area-inset-bottom))] pt-5 sm:px-4 md:px-8 md:pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+                : // The hidden offset stops SHORT of the composer's full height on
+                  // purpose: it used to be `100% + 1rem`, which put the whole
+                  // block, handle and all, past the bottom edge with no way back
+                  // except scrolling the transcript the other way. It now parks
+                  // with the grab handle still on screen, so the gesture that put
+                  // it away always has something to pull back up.
+                  `pointer-events-none absolute bottom-0 left-0 right-0 z-10 px-3 pb-[max(0.35rem,env(safe-area-inset-bottom))] pt-5 sm:px-4 md:px-8 md:pb-[max(0.75rem,env(safe-area-inset-bottom))] transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
+                    hideComposer ? "translate-y-[calc(100%-2.75rem)]" : "translate-y-0"
+                  }`
+            }
+            onPointerDown={onComposerPointerDown}
+            onPointerMove={onComposerPointerMove}
+            onPointerUp={onComposerPointerEnd}
+            onPointerCancel={onComposerPointerEnd}
+          >
+            {/* Outside the composer anchor on purpose: the guided tour spotlights
               [data-tour="composer"], and the greeting is not part of the input. */}
-          {emptyChat && (
-            <div className="pointer-events-auto mx-auto w-full max-w-3xl">
-              {/* The opening streak moment - and nothing else above the
+            {emptyChat && (
+              <div className="pointer-events-auto mx-auto w-full max-w-3xl">
+                {/* The opening streak moment - and nothing else above the
                   greeting. The permanent progression row that used to sit here
                   is gone: a bar that is always on screen turns a small streak
                   into a standing reminder of how little you have done. This
@@ -2726,14 +2775,14 @@ export function ChatPage() {
                   inside the centred group, so its exit glides the greeting and
                   composer back to centre rather than snapping them.
                   See src/components/streak-opening.tsx. */}
-              {streakMoment.visible && (
-                <StreakOpening stats={progressStats} leaving={streakMoment.leaving} />
-              )}
-              <ChatGreeting name={savedProfile?.name ?? ""} />
-            </div>
-          )}
-          <div data-tour="composer" className="pointer-events-auto max-w-3xl mx-auto w-full">
-            {/* The grab handle. It exists because the composer no longer leaves
+                {streakMoment.visible && (
+                  <StreakOpening stats={progressStats} leaving={streakMoment.leaving} />
+                )}
+                <ChatGreeting name={savedProfile?.name ?? ""} />
+              </div>
+            )}
+            <div data-tour="composer" className="pointer-events-auto max-w-3xl mx-auto w-full">
+              {/* The grab handle. It exists because the composer no longer leaves
                 on its own: something has to say "this can be pulled", and it has
                 to stay reachable once it has been. On a phone it is the target
                 for the downward drag that puts the keyboard away, and the
@@ -2741,26 +2790,26 @@ export function ChatPage() {
                 thing for anyone who would rather not drag. touch-action: none
                 keeps the browser from claiming the drag as a page scroll before
                 the handler ever sees it. */}
-            {!emptyChat && (
-              <button
-                type="button"
-                data-composer-handle=""
-                onClick={() => (hideComposer ? revealComposer() : dismissKeyboard())}
-                aria-label={hideComposer ? "Show the message box" : "Hide the message box"}
-                className="group mx-auto flex h-7 w-16 touch-none items-center justify-center"
-              >
-                <span
-                  aria-hidden="true"
-                  className="h-1 w-9 rounded-full bg-border transition-colors group-active:bg-muted-foreground"
-                />
-              </button>
-            )}
-            {/* The "Learn with flash cards" pill that used to float above the
+              {!emptyChat && (
+                <button
+                  type="button"
+                  data-composer-handle=""
+                  onClick={() => (hideComposer ? revealComposer() : dismissKeyboard())}
+                  aria-label={hideComposer ? "Show the message box" : "Hide the message box"}
+                  className="group mx-auto flex h-7 w-16 touch-none items-center justify-center"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="h-1 w-9 rounded-full bg-border transition-colors group-active:bg-muted-foreground"
+                  />
+                </button>
+              )}
+              {/* The "Learn with flash cards" pill that used to float above the
                 composer is gone. It advertised another page from the middle of
                 the one you were already using, and it needed its own dismiss
                 button to make that bearable - the sign that it should not have
                 been there. PQ is in the sidebar. */}
-            {/* The row above the input. The answer-style and answer-source
+              {/* The row above the input. The answer-style and answer-source
                 pills that used to live here are gone: they were the mobile form
                 of the same two segmented controls the header carried, and the
                 composer's "+" menu now owns both (Answer style / Answer
@@ -2769,19 +2818,185 @@ export function ChatPage() {
                 will read (mobile only; wider screens get the fuller file row
                 below) and the handoff menu, which used to sit in the header
                 that item 6 removed. */}
-            {(useLibrary || messages.length > 0) && (
-              <div
-                // The only child on wide screens is the handoff menu, so the
-                // row collapses its own margin there when there is no handoff
-                // to show and the file pill is hidden.
-                className={`flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
-                  messages.length > 0 ? "mb-2" : "mb-2 md:mb-0"
-                }`}
+              {(useLibrary || messages.length > 0) && (
+                <div
+                  // The only child on wide screens is the handoff menu, so the
+                  // row collapses its own margin there when there is no handoff
+                  // to show and the file pill is hidden.
+                  className={`flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+                    messages.length > 0 ? "mb-2" : "mb-2 md:mb-0"
+                  }`}
+                >
+                  {useLibrary && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (docs.length === 0) {
+                          toast("Your library is empty", {
+                            description:
+                              "Upload your PDFs or notes to the Library first to study them here.",
+                            action: {
+                              label: "Go to Library",
+                              onClick: () => navigate({ to: "/app/library" }),
+                            },
+                          });
+                          return;
+                        }
+                        setFilePickerOpen(true);
+                      }}
+                      title={
+                        selectedDocs.length > 0
+                          ? selectedDocs.map((doc) => doc.file_name).join(", ")
+                          : "Choose files to search"
+                      }
+                      className="inline-flex min-w-0 shrink items-center gap-1 rounded-full border border-border/70 bg-background/95 px-2.5 py-1 text-[11px] font-medium text-foreground shadow-sm transition-colors hover:bg-foreground/[0.04] md:hidden"
+                    >
+                      <BookOpen className="h-3 w-3 shrink-0 text-primary" />
+                      <span className="max-w-[8rem] truncate">
+                        {selectedDocs.length > 0
+                          ? `${selectedDocs[0]?.file_name}${selectedDocs.length > 1 ? ` +${selectedDocs.length - 1}` : ""}`
+                          : "Add files"}
+                      </span>
+                      {selectedDocs.length > 0 ? (
+                        <X
+                          className="h-3 w-3 shrink-0 text-muted-foreground"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedDocIds([]);
+                          }}
+                        />
+                      ) : (
+                        <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
+                      )}
+                    </button>
+                  )}
+                  {messages.length > 0 && (
+                    <ContinueElsewhereButton
+                      variant="pill"
+                      copied={handoffCopied}
+                      hasAnswer={hasAssistantAnswer && !streaming}
+                      onPick={copyHandoffPrompt}
+                    />
+                  )}
+                </div>
+              )}
+              {mode === "Visuals" && (
+                <div className="mb-2 hidden border-b border-border/60 px-1 pb-2 md:block">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <span className="inline-flex shrink-0 items-center gap-1.5 font-medium text-primary">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Visuals
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      Add a file for exact details, turn Web on for current topics, or send now for
+                      an AI-guided animation.
+                    </span>
+                    {docs.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUseLibrary(true);
+                          setFilePickerOpen(true);
+                        }}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 font-medium text-primary transition-colors hover:bg-primary/10"
+                      >
+                        <FileText className="h-3.5 w-3.5" />
+                        Choose file
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => navigate({ to: "/app/library" })}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 font-medium text-primary transition-colors hover:bg-primary/10"
+                      >
+                        <FileText className="h-3.5 w-3.5" />
+                        Upload file
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+              {useLibrary && (
+                <div className="mb-2 hidden rounded-2xl border border-border/70 bg-background/85 px-3 py-2 md:block">
+                  <div className="flex flex-nowrap items-center gap-1.5 sm:flex-wrap sm:gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setFilePickerOpen(true)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-xl px-2 py-1 text-[11px] font-medium text-primary transition-colors hover:bg-primary/10 sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs"
+                    >
+                      <FileText className="h-3.5 w-3.5" />
+                      Add files
+                    </button>
+
+                    {selectedDocs.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setFilePickerOpen(true)}
+                        title={selectedDocs.map((doc) => doc.file_name).join(", ")}
+                        className="inline-flex min-w-0 flex-1 items-center gap-1 rounded-xl px-2 py-1 text-left text-[11px] text-foreground transition-colors hover:bg-foreground/[0.04] sm:gap-1.5 sm:px-2.5 sm:py-1.5 sm:text-xs"
+                      >
+                        <BookOpen className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        <span className="truncate">
+                          {selectedDocs[0]?.file_name}
+                          {selectedDocs.length > 1 ? ` +${selectedDocs.length - 1}` : ""}
+                        </span>
+                      </button>
+                    ) : docs.length === 0 ? (
+                      <span className="min-w-0 truncate text-[11px] text-muted-foreground sm:text-xs">
+                        Your library is empty.
+                      </span>
+                    ) : (
+                      <span className="min-w-0 truncate text-[11px] text-muted-foreground sm:text-xs">
+                        <span className="sm:hidden">Auto file match</span>
+                        <span className="hidden sm:inline">
+                          Pinpoint search will choose the strongest file matches.
+                        </span>
+                      </span>
+                    )}
+
+                    {selectedDocs.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDocIds([])}
+                        className="ml-auto shrink-0 text-[11px] text-muted-foreground hover:text-foreground sm:text-xs"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  {libraryNotice && (
+                    <p className="mt-2 flex max-w-full items-center gap-1.5 overflow-hidden text-[11px] text-primary-glow">
+                      <BookOpen className="h-3 w-3 shrink-0 text-muted-foreground" />
+                      <span className="truncate">
+                        {libraryNotice.mode === "smart" ? "Pinpoint search: " : "Using: "}
+                        {libraryNotice.names.slice(0, 2).join(", ")}
+                        {libraryNotice.names.length > 2
+                          ? ` +${libraryNotice.names.length - 2} more`
+                          : ""}
+                      </span>
+                    </p>
+                  )}
+                </div>
+              )}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  send();
+                }}
+                // The bar draws the one fill, the border and the focus ring; the
+                // textarea inside it draws nothing (see .gd-composer-field in
+                // styles.css - without it the skins' "fields are wells" rules
+                // paint the field a different shade from the bar around it).
+                className="gd-main-composer rounded-[1.35rem] border border-border/80 bg-background/95 p-2 shadow-[0_18px_60px_rgba(0,0,0,0.16)] backdrop-blur-xl transition-colors focus-within:border-pop/45 focus-within:ring-1 focus-within:ring-pop/25"
               >
-                {useLibrary && (
-                  <button
-                    type="button"
-                    onClick={() => {
+                <div className="flex items-end gap-1.5 sm:gap-2">
+                  <ComposerPlusMenu
+                    mode={mode}
+                    onPickMode={applyMode}
+                    notesLeftToday={notesLeftToday}
+                    sourceMode={sourceMode}
+                    onPickSource={applySourceMode}
+                    onAddFile={() => {
                       if (docs.length === 0) {
                         toast("Your library is empty", {
                           description:
@@ -2793,251 +3008,85 @@ export function ChatPage() {
                         });
                         return;
                       }
-                      setFilePickerOpen(true);
+                      // Picking a file only makes sense when answers may read
+                      // files, so step off "General knowledge" first - the same
+                      // reason the toolbar Files button is disabled in that mode.
+                      if (!useLibrary) applySourceMode("Files + general");
+                      // Let the menu finish closing before the dialog mounts, so
+                      // the two focus scopes don't fight over the restore.
+                      setTimeout(() => setFilePickerOpen(true), 0);
                     }}
-                    title={
-                      selectedDocs.length > 0
-                        ? selectedDocs.map((doc) => doc.file_name).join(", ")
-                        : "Choose files to search"
-                    }
-                    className="inline-flex min-w-0 shrink items-center gap-1 rounded-full border border-border/70 bg-background/95 px-2.5 py-1 text-[11px] font-medium text-foreground shadow-sm transition-colors hover:bg-foreground/[0.04] md:hidden"
-                  >
-                    <BookOpen className="h-3 w-3 shrink-0 text-primary" />
-                    <span className="max-w-[8rem] truncate">
-                      {selectedDocs.length > 0
-                        ? `${selectedDocs[0]?.file_name}${selectedDocs.length > 1 ? ` +${selectedDocs.length - 1}` : ""}`
-                        : "Add files"}
-                    </span>
-                    {selectedDocs.length > 0 ? (
-                      <X
-                        className="h-3 w-3 shrink-0 text-muted-foreground"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedDocIds([]);
-                        }}
-                      />
-                    ) : (
-                      <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
-                    )}
-                  </button>
-                )}
-                {messages.length > 0 && (
-                  <ContinueElsewhereButton
-                    variant="pill"
-                    copied={handoffCopied}
-                    hasAnswer={hasAssistantAnswer && !streaming}
-                    onPick={copyHandoffPrompt}
                   />
-                )}
-              </div>
-            )}
-            {mode === "Visuals" && (
-              <div className="mb-2 hidden border-b border-border/60 px-1 pb-2 md:block">
-                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <span className="inline-flex shrink-0 items-center gap-1.5 font-medium text-primary">
-                    <Sparkles className="h-3.5 w-3.5" />
-                    Visuals
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    Add a file for exact details, turn Web on for current topics, or send now for an
-                    AI-guided animation.
-                  </span>
-                  {docs.length > 0 ? (
+                  {speechSupported && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setUseLibrary(true);
-                        setFilePickerOpen(true);
-                      }}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 font-medium text-primary transition-colors hover:bg-primary/10"
+                      onClick={toggleVoiceInput}
+                      title={listening ? "Stop voice input" : "Use voice input"}
+                      aria-pressed={listening}
+                      aria-label={listening ? "Stop voice input" : "Start voice input"}
+                      className={`gd-press inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-xl border transition-colors ${
+                        listening
+                          ? "border-transparent bg-pop text-pop-foreground shadow-pop ring-2 ring-pop/30"
+                          : "border-border/70 bg-background text-muted-foreground hover:border-pop/40 hover:bg-pop/[0.06] hover:text-pop"
+                      }`}
                     >
-                      <FileText className="h-3.5 w-3.5" />
-                      Choose file
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => navigate({ to: "/app/library" })}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 font-medium text-primary transition-colors hover:bg-primary/10"
-                    >
-                      <FileText className="h-3.5 w-3.5" />
-                      Upload file
+                      <Mic className="h-4 w-4" />
                     </button>
                   )}
-                </div>
-              </div>
-            )}
-            {useLibrary && (
-              <div className="mb-2 hidden rounded-2xl border border-border/70 bg-background/85 px-3 py-2 md:block">
-                <div className="flex flex-nowrap items-center gap-1.5 sm:flex-wrap sm:gap-2">
+                  <textarea
+                    ref={textareaRef}
+                    aria-label="Your study question"
+                    value={input}
+                    onChange={(e) => {
+                      setInput(e.target.value);
+                      // A student who has started typing has told us what they
+                      // came for, so the streak strip gets out of the way early
+                      // rather than sitting out its four seconds.
+                      streakMoment.dismiss();
+                    }}
+                    onFocus={() => {
+                      setIsInputFocused(true);
+                      revealComposer();
+                    }}
+                    onBlur={() => setIsInputFocused(false)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        send();
+                      }
+                    }}
+                    autoCapitalize={nativeApp ? "none" : "sentences"}
+                    autoCorrect={nativeApp ? "off" : "on"}
+                    autoComplete="off"
+                    spellCheck={!nativeApp}
+                    rows={1}
+                    placeholder="Ask anything"
+                    className="gd-composer-field min-h-[44px] max-h-[180px] min-w-0 flex-1 resize-none border-0 bg-transparent px-2 py-2.5 text-sm focus:outline-none sm:px-3"
+                    style={{ height: "auto" }}
+                    onInput={(e) => {
+                      const t = e.currentTarget;
+                      t.style.height = "auto";
+                      t.style.height = Math.min(t.scrollHeight, 200) + "px";
+                    }}
+                  />
                   <button
                     type="button"
-                    onClick={() => setFilePickerOpen(true)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-xl px-2 py-1 text-[11px] font-medium text-primary transition-colors hover:bg-primary/10 sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs"
-                  >
-                    <FileText className="h-3.5 w-3.5" />
-                    Add files
-                  </button>
-
-                  {selectedDocs.length > 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => setFilePickerOpen(true)}
-                      title={selectedDocs.map((doc) => doc.file_name).join(", ")}
-                      className="inline-flex min-w-0 flex-1 items-center gap-1 rounded-xl px-2 py-1 text-left text-[11px] text-foreground transition-colors hover:bg-foreground/[0.04] sm:gap-1.5 sm:px-2.5 sm:py-1.5 sm:text-xs"
-                    >
-                      <BookOpen className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                      <span className="truncate">
-                        {selectedDocs[0]?.file_name}
-                        {selectedDocs.length > 1 ? ` +${selectedDocs.length - 1}` : ""}
-                      </span>
-                    </button>
-                  ) : docs.length === 0 ? (
-                    <span className="min-w-0 truncate text-[11px] text-muted-foreground sm:text-xs">
-                      Your library is empty.
-                    </span>
-                  ) : (
-                    <span className="min-w-0 truncate text-[11px] text-muted-foreground sm:text-xs">
-                      <span className="sm:hidden">Auto file match</span>
-                      <span className="hidden sm:inline">
-                        Pinpoint search will choose the strongest file matches.
-                      </span>
-                    </span>
-                  )}
-
-                  {selectedDocs.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedDocIds([])}
-                      className="ml-auto shrink-0 text-[11px] text-muted-foreground hover:text-foreground sm:text-xs"
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-                {libraryNotice && (
-                  <p className="mt-2 flex max-w-full items-center gap-1.5 overflow-hidden text-[11px] text-primary-glow">
-                    <BookOpen className="h-3 w-3 shrink-0 text-muted-foreground" />
-                    <span className="truncate">
-                      {libraryNotice.mode === "smart" ? "Pinpoint search: " : "Using: "}
-                      {libraryNotice.names.slice(0, 2).join(", ")}
-                      {libraryNotice.names.length > 2
-                        ? ` +${libraryNotice.names.length - 2} more`
-                        : ""}
-                    </span>
-                  </p>
-                )}
-              </div>
-            )}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                send();
-              }}
-              // The bar draws the one fill, the border and the focus ring; the
-              // textarea inside it draws nothing (see .gd-composer-field in
-              // styles.css - without it the skins' "fields are wells" rules
-              // paint the field a different shade from the bar around it).
-              className="gd-main-composer rounded-[1.35rem] border border-border/80 bg-background/95 p-2 shadow-[0_18px_60px_rgba(0,0,0,0.16)] backdrop-blur-xl transition-colors focus-within:border-pop/45 focus-within:ring-1 focus-within:ring-pop/25"
-            >
-              <div className="flex items-end gap-1.5 sm:gap-2">
-                <ComposerPlusMenu
-                  mode={mode}
-                  onPickMode={applyMode}
-                  notesLeftToday={notesLeftToday}
-                  sourceMode={sourceMode}
-                  onPickSource={applySourceMode}
-                  onAddFile={() => {
-                    if (docs.length === 0) {
-                      toast("Your library is empty", {
-                        description:
-                          "Upload your PDFs or notes to the Library first to study them here.",
-                        action: {
-                          label: "Go to Library",
-                          onClick: () => navigate({ to: "/app/library" }),
-                        },
-                      });
-                      return;
-                    }
-                    // Picking a file only makes sense when answers may read
-                    // files, so step off "General knowledge" first - the same
-                    // reason the toolbar Files button is disabled in that mode.
-                    if (!useLibrary) applySourceMode("Files + general");
-                    // Let the menu finish closing before the dialog mounts, so
-                    // the two focus scopes don't fight over the restore.
-                    setTimeout(() => setFilePickerOpen(true), 0);
-                  }}
-                />
-                {speechSupported && (
-                  <button
-                    type="button"
-                    onClick={toggleVoiceInput}
-                    title={listening ? "Stop voice input" : "Use voice input"}
-                    aria-pressed={listening}
-                    aria-label={listening ? "Stop voice input" : "Start voice input"}
-                    className={`gd-press inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-xl border transition-colors ${
-                      listening
-                        ? "border-transparent bg-pop text-pop-foreground shadow-pop ring-2 ring-pop/30"
-                        : "border-border/70 bg-background text-muted-foreground hover:border-pop/40 hover:bg-pop/[0.06] hover:text-pop"
+                    onClick={() => applySourceMode(webSearch ? "My files only" : "Files + general")}
+                    onMouseDown={keepFocus}
+                    title={webSearch ? "General context on" : "Add general context"}
+                    aria-pressed={webSearch}
+                    aria-label={webSearch ? "Turn general context off" : "Turn general context on"}
+                    style={ACCENT_INHERIT}
+                    className={`gd-press inline-flex h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl border px-3 text-xs font-medium transition-colors sm:px-3.5 ${
+                      webSearch
+                        ? "border-transparent bg-pop text-pop-foreground shadow-pop ring-2 ring-pop/40"
+                        : "border-border/70 bg-background text-muted-foreground hover:border-pop/60 hover:text-foreground"
                     }`}
                   >
-                    <Mic className="h-4 w-4" />
+                    <Search className="h-4 w-4" />
+                    <span className="hidden sm:inline">{webSearch ? "General" : "Context"}</span>
                   </button>
-                )}
-                <textarea
-                  ref={textareaRef}
-                  aria-label="Your study question"
-                  value={input}
-                  onChange={(e) => {
-                    setInput(e.target.value);
-                    // A student who has started typing has told us what they
-                    // came for, so the streak strip gets out of the way early
-                    // rather than sitting out its four seconds.
-                    streakMoment.dismiss();
-                  }}
-                  onFocus={() => {
-                    setIsInputFocused(true);
-                    revealComposer();
-                  }}
-                  onBlur={() => setIsInputFocused(false)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      send();
-                    }
-                  }}
-                  autoCapitalize={nativeApp ? "none" : "sentences"}
-                  autoCorrect={nativeApp ? "off" : "on"}
-                  autoComplete="off"
-                  spellCheck={!nativeApp}
-                  rows={1}
-                  placeholder="Ask anything"
-                  className="gd-composer-field min-h-[44px] max-h-[180px] min-w-0 flex-1 resize-none border-0 bg-transparent px-2 py-2.5 text-sm focus:outline-none sm:px-3"
-                  style={{ height: "auto" }}
-                  onInput={(e) => {
-                    const t = e.currentTarget;
-                    t.style.height = "auto";
-                    t.style.height = Math.min(t.scrollHeight, 200) + "px";
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => applySourceMode(webSearch ? "My files only" : "Files + general")}
-                  onMouseDown={keepFocus}
-                  title={webSearch ? "General context on" : "Add general context"}
-                  aria-pressed={webSearch}
-                  aria-label={webSearch ? "Turn general context off" : "Turn general context on"}
-                  style={ACCENT_INHERIT}
-                  className={`gd-press inline-flex h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl border px-3 text-xs font-medium transition-colors sm:px-3.5 ${
-                    webSearch
-                      ? "border-transparent bg-pop text-pop-foreground shadow-pop ring-2 ring-pop/40"
-                      : "border-border/70 bg-background text-muted-foreground hover:border-pop/60 hover:text-foreground"
-                  }`}
-                >
-                  <Search className="h-4 w-4" />
-                  <span className="hidden sm:inline">{webSearch ? "General" : "Context"}</span>
-                </button>
-                {/* keepFocus, on both of these and on the context toggle: a
+                  {/* keepFocus, on both of these and on the context toggle: a
                     <button> takes focus when it is tapped, and taking focus off
                     the textarea is what puts the Android soft keyboard away.
                     That is why the keyboard used to disappear after every single
@@ -3047,72 +3096,74 @@ export function ChatPage() {
                     mousedown's default keeps focus in the field without touching
                     the click, so the keyboard stays up for the follow-up
                     question. Tab-focus is unaffected. */}
-                {streaming ? (
-                  <button
-                    type="button"
-                    onClick={cancelResponse}
-                    onMouseDown={keepFocus}
-                    title="Cancel response"
-                    aria-label="Cancel response"
-                    className="h-[44px] w-[44px] flex items-center justify-center rounded-xl border border-destructive/40 bg-destructive/10 text-destructive transition-colors hover:bg-destructive/15"
-                  >
-                    <Square className="h-3.5 w-3.5 fill-current" />
-                  </button>
-                ) : (
-                  <button
-                    type="submit"
-                    aria-label="Send question"
-                    disabled={!input.trim()}
-                    onMouseDown={keepFocus}
-                    className="btn-pop h-[44px] w-[44px] flex items-center justify-center rounded-xl"
-                  >
-                    <Send className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-            </form>
-            {emptyChat && (
-              <ChatStarters
-                hasFiles={docs.length > 0}
-                onPrepare={(question, useFiles) => {
-                  if (useFiles) applySourceMode("My files only");
-                  setInput(question);
-                  window.requestAnimationFrame(() => {
-                    const field = textareaRef.current;
-                    if (!field) return;
-                    field.focus();
-                    const start = question.indexOf("[");
-                    const end = question.indexOf("]", start);
-                    if (start >= 0 && end > start) field.setSelectionRange(start, end + 1);
-                    field.style.height = "auto";
-                    field.style.height = Math.min(field.scrollHeight, 200) + "px";
-                  });
-                }}
-              />
-            )}
-            <p className="gd-chat-verification mt-1.5 hidden text-center text-[11px] text-muted-foreground sm:block">
-              G&D can be wrong. Always verify important work with your teacher, lecturer, or source
-              material.
-            </p>
+                  {streaming ? (
+                    <button
+                      type="button"
+                      onClick={cancelResponse}
+                      onMouseDown={keepFocus}
+                      title="Cancel response"
+                      aria-label="Cancel response"
+                      className="h-[44px] w-[44px] flex items-center justify-center rounded-xl border border-destructive/40 bg-destructive/10 text-destructive transition-colors hover:bg-destructive/15"
+                    >
+                      <Square className="h-3.5 w-3.5 fill-current" />
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      aria-label="Send question"
+                      disabled={!input.trim()}
+                      onMouseDown={keepFocus}
+                      className="btn-pop h-[44px] w-[44px] flex items-center justify-center rounded-xl"
+                    >
+                      <Send className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+              </form>
+              {emptyChat && (
+                <ChatStarters
+                  hasFiles={docs.length > 0}
+                  onPrepare={(question, useFiles) => {
+                    if (useFiles) applySourceMode("My files only");
+                    setInput(question);
+                    window.requestAnimationFrame(() => {
+                      const field = textareaRef.current;
+                      if (!field) return;
+                      field.focus();
+                      const start = question.indexOf("[");
+                      const end = question.indexOf("]", start);
+                      if (start >= 0 && end > start) field.setSelectionRange(start, end + 1);
+                      field.style.height = "auto";
+                      field.style.height = Math.min(field.scrollHeight, 200) + "px";
+                    });
+                  }}
+                />
+              )}
+              <p className="gd-chat-verification mt-1.5 hidden text-center text-[11px] text-muted-foreground sm:block">
+                G&D can be wrong. Always verify important work with your teacher, lecturer, or
+                source material.
+              </p>
+            </div>
           </div>
         </div>
+        <FilePickerDialog
+          open={filePickerOpen}
+          onOpenChange={setFilePickerOpen}
+          docs={filteredDocs}
+          totalDocs={docs.length}
+          selectedDocIds={selectedDocIds}
+          fileSearch={fileSearch}
+          onSearch={setFileSearch}
+          onToggle={(docId) =>
+            setSelectedDocIds((ids) =>
+              ids.includes(docId) ? ids.filter((id) => id !== docId) : [...ids, docId],
+            )
+          }
+          onClear={() => setSelectedDocIds([])}
+        />
+        <PageReaderPanel />
       </div>
-      <FilePickerDialog
-        open={filePickerOpen}
-        onOpenChange={setFilePickerOpen}
-        docs={filteredDocs}
-        totalDocs={docs.length}
-        selectedDocIds={selectedDocIds}
-        fileSearch={fileSearch}
-        onSearch={setFileSearch}
-        onToggle={(docId) =>
-          setSelectedDocIds((ids) =>
-            ids.includes(docId) ? ids.filter((id) => id !== docId) : [...ids, docId],
-          )
-        }
-        onClear={() => setSelectedDocIds([])}
-      />
-    </div>
+    </PageReaderProvider>
   );
 }
 
@@ -4430,18 +4481,6 @@ function MessageBody({
   const [speaking, setSpeaking] = useState(false);
   // Per-answer "Copy" — flips to a checkmark for a beat after a successful copy.
   const [answerCopied, setAnswerCopied] = useState(false);
-  // Detailed+ answers offer a PDF once they finish: ask -> build -> ready, or
-  // dismissed if the student says not now. "ready" shows the real pages inline;
-  // downloading is a separate, deliberate step after seeing them.
-  const [pdfState, setPdfState] = useState<"ask" | "building" | "ready" | "dismissed">("ask");
-  // The built file, kept in memory so the preview and the download are the same
-  // bytes — the PDF is never rebuilt just to save it.
-  const [pdfFile, setPdfFile] = useState<{
-    bytes: Uint8Array;
-    filename: string;
-    title: string;
-  } | null>(null);
-  const [pdfSaved, setPdfSaved] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(msg.content);
   const editTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -4478,6 +4517,12 @@ function MessageBody({
   // The source line is lifted out of the prose and set as the plate key below.
   // Copy, speech and the PDF still get the full text, key included.
   const { sourceKey, body: displayContent } = splitSourceKey(cleanedContent);
+  // Every page this answer cites (Source lines and inline quote citations),
+  // for the page chips, the "Where it is in your file" rows and the reader.
+  const sourcePages = useMemo(
+    () => (msg.role === "assistant" && !streaming ? sourcePagesFrom(cleanedContent) : []),
+    [msg.role, streaming, cleanedContent],
+  );
 
   // Only surface tappable key terms once the answer has FINISHED streaming — mid
   // stream the text is still shifting, and firing lookups then would be wasteful.
@@ -4490,50 +4535,6 @@ function MessageBody({
   const termRegex = useMemo(() => buildTermRegex(keyTerms), [keyTerms]);
 
   // Study-notes answers are the ones worth exporting, so only they get the offer.
-  const isNotesAnswer = msg.role === "assistant" && msg.mode === "Detailed+";
-
-  // A regenerated answer — or flipping to another version of it — makes any PDF
-  // already built from the old text wrong, so the offer starts over.
-  useEffect(() => {
-    setPdfFile(null);
-    setPdfSaved(false);
-    setPdfState("ask");
-  }, [cleanedContent]);
-
-  // Builds the PDF in the browser (pdf-lib, loaded on demand) and shows it —
-  // nothing is uploaded and no server is involved. The file only reaches the
-  // downloads folder if the student asks for it after seeing the preview.
-  const buildNotesPreview = async () => {
-    setPdfState("building");
-    try {
-      const { buildNotesPdf } = await importChunk(() => import("@/lib/notes-pdf"));
-      const { bytes, filename, title } = await buildNotesPdf(cleanedContent, {
-        fallbackTitle: question?.trim().replace(/\s+/g, " ").slice(0, 90),
-        studentName: profile.name || undefined,
-      });
-      setPdfFile({ bytes, filename, title });
-      setPdfSaved(false);
-      setPdfState("ready");
-    } catch (error) {
-      console.error("notes pdf", error);
-      toast.error("Couldn't build the PDF — try again.");
-      setPdfState("ask");
-    }
-  };
-
-  // Hands the already-built bytes to the browser's download.
-  const saveNotesPdf = async () => {
-    if (!pdfFile) return;
-    try {
-      const { downloadPdfBytes } = await importChunk(() => import("@/lib/notes-pdf"));
-      downloadPdfBytes(pdfFile.bytes, pdfFile.filename);
-      setPdfSaved(true);
-    } catch (error) {
-      console.error("notes pdf download", error);
-      toast.error("Couldn't save the PDF — try again.");
-    }
-  };
-
   const closeTermPopover = () => {
     termAbortRef.current?.abort();
     termAbortRef.current = null;
@@ -4865,6 +4866,19 @@ function MessageBody({
     // underlined on its first occurrence (keeps the answer readable, not noisy).
     const termUsed = new Set<string>();
     const termComponents: Components = {
+      // An inline citation, rewritten by linkInlineCitations, is a page chip
+      // that opens the page reader. Every other link renders as before.
+      a({ node, href, children, ...props }) {
+        void node;
+        if (href?.startsWith(PAGE_CHIP_HREF)) {
+          return <PageChip pages={sourcePages} index={Number(href.slice(PAGE_CHIP_HREF.length))} />;
+        }
+        return (
+          <a href={href} {...props}>
+            {children}
+          </a>
+        );
+      },
       // A ```mermaid fenced block renders as an inline diagram instead of code.
       pre({ node, children, ...props }) {
         void node;
@@ -4927,7 +4941,7 @@ function MessageBody({
     };
     const renderMd = (content: string, key?: string) => (
       <ReactMarkdown key={key} remarkPlugins={REMARK_PLUGINS} components={termComponents}>
-        {content}
+        {linkInlineCitations(content, sourcePages)}
       </ReactMarkdown>
     );
 
@@ -5170,12 +5184,17 @@ function MessageBody({
           {msg.source && msg.source !== "general" && <SourceBadge source={msg.source} />}
           {msg.webSources?.length ? <WebSourceBadge count={msg.webSources.length} /> : null}
         </div>
-        {sourceKey && !streaming && (
-          <div className="gd-plate-key">
-            <span className="gd-plate-key-num">1</span>
-            <span className="gd-plate-key-label">Source</span>
-            <span className="gd-plate-key-value">{sourceKey}</span>
-          </div>
+        {sourcePages.length > 0 ? (
+          <FromYourFiles pages={sourcePages} />
+        ) : (
+          sourceKey &&
+          !streaming && (
+            <div className="gd-plate-key">
+              <span className="gd-plate-key-num">1</span>
+              <span className="gd-plate-key-label">Source</span>
+              <span className="gd-plate-key-value">{sourceKey}</span>
+            </div>
+          )
         )}
         <div
           ref={contentRef}
@@ -5304,6 +5323,7 @@ function MessageBody({
             </div>
           </form>
         )}
+        {sourcePages.length > 0 && <AnswerSources pages={sourcePages} profile={profile} />}
         {displayContent && !streaming && (
           <div className="mt-2 flex items-center gap-1">
             <button
@@ -5364,57 +5384,6 @@ function MessageBody({
                 <RotateCcw className="h-3.5 w-3.5" />
                 Redo
               </button>
-            )}
-          </div>
-        )}
-        {isNotesAnswer && displayContent && !streaming && pdfState !== "dismissed" && (
-          <div className="mt-3 rounded-xl border border-pop/25 bg-pop/[0.05] px-3 py-2.5">
-            {pdfState === "ready" && pdfFile ? (
-              <Suspense
-                fallback={
-                  <div className="flex items-center gap-2 py-6 text-[12px] text-muted-foreground">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Opening preview…
-                  </div>
-                }
-              >
-                <PdfPreview
-                  bytes={pdfFile.bytes}
-                  filename={pdfFile.filename}
-                  title={pdfFile.title}
-                  saved={pdfSaved}
-                  onDownload={saveNotesPdf}
-                  onDismiss={() => setPdfState("dismissed")}
-                />
-              </Suspense>
-            ) : (
-              <>
-                <div className="flex items-start gap-2">
-                  <NotebookPen className="mt-0.5 h-3.5 w-3.5 shrink-0 text-pop" />
-                  <p className="text-[12.5px] leading-snug text-foreground">
-                    These are full notes. Want them as a PDF you can print or revise offline?
-                  </p>
-                </div>
-                <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={buildNotesPreview}
-                    disabled={pdfState === "building"}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-pop px-2.5 py-1 text-[12px] font-medium text-pop-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
-                  >
-                    <FileDown className="h-3.5 w-3.5" />
-                    {pdfState === "building" ? "Building PDF…" : "Yes, show me the PDF"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPdfState("dismissed")}
-                    disabled={pdfState === "building"}
-                    className="rounded-lg px-2.5 py-1 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground disabled:opacity-60"
-                  >
-                    Not now
-                  </button>
-                </div>
-              </>
             )}
           </div>
         )}
