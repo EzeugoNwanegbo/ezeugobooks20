@@ -1,24 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import {
-  ArrowDown,
-  ArrowRight,
-  BookOpen,
-  Check,
-  ChevronRight,
-  FileText,
-  Layers,
-  MessageSquare,
-  Plus,
-  Search,
-  Sparkles,
-} from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 import { isNativeApp } from "@/lib/native";
 import { signInWithGoogleNative } from "@/lib/native-auth";
 import "@/components/landing-page.css";
-import { EntranceMemes } from "@/components/entrance-memes";
+import "@/components/landing-redesign.css";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -35,7 +23,7 @@ export const Route = createFileRoute("/")({
 });
 
 const FONTS_HREF =
-  "https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&family=Hanken+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap";
+  "https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500;600&family=Source+Serif+4:wght@400;600&family=IBM+Plex+Mono:wght@500&display=swap";
 
 function NavAction() {
   const { user } = useAuth();
@@ -141,188 +129,106 @@ function GoogleMark() {
   );
 }
 
-type PreviewSubject = "medicine" | "law";
+// Real limits, from the code (redesign phase 4: no invented numbers).
+// Uploads have no page cap, only a file-size cap (MAX_UPLOAD_BYTES in the
+// library page). Everyone gets 10 credits a day and a question costs one
+// (cookie_daily_base() in 20261009120000_strict_ai_usage_limits.sql).
+const UPLOAD_LIMIT_LABEL = "500 MB";
+const FREE_QUESTIONS_PER_DAY = 10;
 
-const PREVIEW_EXAMPLES = {
-  medicine: {
-    label: "Medicine",
-    folder: "Human physiology",
-    file: "Cardiovascular physiology.pdf",
-    question: "Why does the heart beat faster during exercise?",
-    answer:
-      "During exercise, your muscles need more oxygen. The heart responds by pumping more blood each minute.",
-    points: [
-      ["Heart rate rises", "Sympathetic activity makes the heart beat faster."],
-      ["More blood reaches muscles", "Cardiac output increases to meet the extra demand."],
-    ],
-    source: "Cardiovascular physiology · Exercise response",
-  },
-  law: {
-    label: "Law",
-    folder: "Contract law",
-    file: "Foundations of contract law.pdf",
-    question: "What is the difference between an offer and an invitation to treat?",
-    answer:
-      "An offer shows a clear willingness to be bound when accepted. An invitation to treat invites someone else to make an offer.",
-    points: [
-      ["An offer can be accepted", "Acceptance may create a binding agreement."],
-      ["An invitation starts negotiation", "A shop display is a common example."],
-    ],
-    source: "Foundations of contract law · Agreement",
-  },
-} satisfies Record<
-  PreviewSubject,
+// Example material for the demo card. The book names are generic on purpose:
+// these are illustrations, not quotes from a real edition.
+const DEMO = [
   {
-    label: string;
-    folder: string;
-    file: string;
-    question: string;
-    answer: string;
-    points: string[][];
-    source: string;
-  }
->;
+    label: "Medicine",
+    q: "Why does heart failure cause ankle swelling?",
+    a: "The heart pumps less, so the kidneys sense too little filling and hold on to salt and water. Pressure in the veins rises and fluid settles in the lowest parts of the body, like the ankles.",
+    page: "PDF page 455",
+    sub: "Book page 434 · your medicine textbook",
+    file: "MEDICINE TEXTBOOK · CH. 14",
+    head: "Oedema in cardiac failure.",
+    pre: "Reduced effective arterial filling is the primary problem.",
+    hl: "The renin–angiotensin–aldosterone system and renal sympathetic drive cause sodium and water retention,",
+    post: "which raises venous pressure and leads to dependent oedema.",
+  },
+  {
+    label: "Law",
+    q: "What makes a contract legally binding?",
+    a: "Five things together: an offer, an unconditional acceptance, consideration, an intention to create legal relations, and parties with capacity. If one is missing, there is no contract.",
+    page: "PDF page 212",
+    sub: "Book page 198 · your contract law textbook",
+    file: "CONTRACT LAW · CH. 3",
+    head: "Formation.",
+    pre: "Agreement alone is not enough.",
+    hl: "A binding contract needs an offer, an unqualified acceptance, consideration and an intention to create legal relations,",
+    post: "between parties with capacity to contract.",
+  },
+  {
+    label: "Pharmacology",
+    q: "Where do loop diuretics act?",
+    a: "In the thick ascending limb of the loop of Henle. They block the Na⁺/K⁺/2Cl⁻ co-transporter, so much more salt and water leave in the urine.",
+    page: "Slide 14",
+    sub: "Pharmacology lecture 6 · Diuretics",
+    file: "PHARM LECTURE 6",
+    head: "Loop diuretics.",
+    pre: "The most potent class.",
+    hl: "They inhibit the Na⁺/K⁺/2Cl⁻ co-transporter in the thick ascending limb,",
+    post: "producing a large natriuresis even when kidney function is reduced.",
+  },
+] as const;
 
-function WorkspacePreview() {
-  const [subject, setSubject] = useState<PreviewSubject>("medicine");
-  const example = PREVIEW_EXAMPLES[subject];
-
+function DemoCard() {
+  const [tab, setTab] = useState(0);
+  const d = DEMO[tab];
   return (
-    <div className="gd-home-preview-wrap" id="workspace-preview">
-      <div className="gd-home-preview-label">
-        <span className="gd-home-status-dot" aria-hidden="true" />A LOOK INSIDE YOUR WORKSPACE
-      </div>
-      <div className="gd-home-preview">
-        <div className="gd-home-preview-topbar">
-          <span className="gd-home-preview-brand">
-            G&amp;D<span> / workspace</span>
-          </span>
-          <span className="gd-home-preview-avatar" aria-hidden="true">
-            S
-          </span>
+    <div className="gd-l-demo" id="workspace-preview">
+      <div className="gd-l-demo-top">
+        <span className="gd-l-mono">TRY IT · EXAMPLE MATERIAL</span>
+        <div role="group" aria-label="Choose a subject" className="gd-l-tabs">
+          {DEMO.map((t, i) => (
+            <button key={t.label} type="button" aria-pressed={i === tab} onClick={() => setTab(i)}>
+              {t.label}
+            </button>
+          ))}
         </div>
-        <div className="gd-home-preview-body">
-          <div className="gd-home-preview-rail" aria-hidden="true">
-            <span className="gd-home-rail-item is-active">
-              <MessageSquare size={17} />
-            </span>
-            <span className="gd-home-rail-item">
-              <BookOpen size={17} />
-            </span>
-            <span className="gd-home-rail-item">
-              <Layers size={17} />
-            </span>
-            <span className="gd-home-rail-plus">
-              <Plus size={17} />
-            </span>
+      </div>
+      {/* key: a new subject replays the entrance and the highlight sweep. */}
+      <div key={tab} className="gd-l-demo-body" aria-live="polite">
+        <div className="gd-l-q gd-l-rise">{d.q}</div>
+        <div className="gd-l-a gd-l-rise2">
+          <p>{d.a}</p>
+          <div className="gd-l-cite">
+            <span className="gd-l-chip">{d.page}</span>
+            <span>{d.sub}</span>
           </div>
-          <div className="gd-home-preview-content">
-            <div className="gd-home-preview-breadcrumb">
-              Library <ChevronRight size={11} aria-hidden="true" /> <span>{example.folder}</span>
+          <div className="gd-l-paper">
+            <div className="gd-l-paper-head">
+              <span>{d.file}</span>
+              <span>{d.page}</span>
             </div>
-            <div className="gd-home-preview-heading">
-              <h2>Find your “oh, I get it.”</h2>
-              <p>Ask a question. Connect the dots.</p>
-            </div>
-            <div className="gd-home-subjects" role="group" aria-label="Choose a study preview">
-              {(Object.keys(PREVIEW_EXAMPLES) as PreviewSubject[]).map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={subject === key}
-                  onClick={() => setSubject(key)}
-                >
-                  {PREVIEW_EXAMPLES[key].label}
-                </button>
-              ))}
-            </div>
-            <div className="gd-home-example" aria-live="polite" aria-atomic="true">
-              <div className="gd-home-preview-file">
-                <FileText size={14} aria-hidden="true" />
-                <span>{example.file}</span>
-                <Check size={13} aria-hidden="true" />
-              </div>
-              <div className="gd-home-preview-question">{example.question}</div>
-              <div className="gd-home-preview-answer">
-                <span className="gd-home-answer-mark" aria-hidden="true">
-                  G&amp;D
-                </span>
-                <div>
-                  <p>{example.answer}</p>
-                  <ul>
-                    {example.points.map(([title, detail]) => (
-                      <li key={title}>
-                        <strong>{title}</strong>
-                        <span>{detail}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="gd-home-preview-source">
-                    <BookOpen size={12} aria-hidden="true" /> {example.source}
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div className="gd-home-preview-composer" aria-hidden="true">
-              <Plus size={15} /> <span>Your next question…</span>{" "}
-              <span className="gd-home-send">
-                <ArrowRight size={15} />
-              </span>
-            </div>
-            <p className="gd-home-preview-disclaimer">
-              Interactive preview · example material and answer
+            <p>
+              <strong>{d.head}</strong> {d.pre} <mark className="gd-l-hl">{d.hl}</mark> {d.post}
             </p>
           </div>
         </div>
-      </div>
-      <div className="gd-home-preview-footnote">
-        <span aria-hidden="true">↳</span> A question away from making it click.
       </div>
     </div>
   );
 }
 
-const FEATURES = [
-  {
-    number: "01",
-    icon: BookOpen,
-    title: "A home for your material.",
-    description:
-      "Keep textbooks, lecture slides and notes together in a library that makes sense to you.",
-    detail: "YOUR LIBRARY, ORGANISED",
-  },
-  {
-    number: "02",
-    icon: MessageSquare,
-    title: "Go straight to the question.",
-    description:
-      "Ask in your own words. Explore explanations grounded in the files you choose, then follow up until it clicks.",
-    detail: "CONVERSATIONS WITH CONTEXT",
-  },
-  {
-    number: "03",
-    icon: Layers,
-    title: "Turn clarity into confidence.",
-    description:
-      "Build a study roadmap, practise with questions and flashcards, and see what needs another look.",
-    detail: "LEARN. PRACTISE. REPEAT.",
-  },
-];
-
 function Landing() {
   const { user } = useAuth();
   return (
-    <div className="gd-home">
+    <div className="gd-home gd-l">
       <link rel="stylesheet" href={FONTS_HREF} />
       <a href="#main-content" className="gd-home-skip">
         Skip to content
       </a>
-      <header className="gd-home-nav gd-home-container">
-        <Link to="/" className="gd-home-logo" aria-label="G and D home">
+      <header className="gd-l-nav gd-l-wrap">
+        <Link to="/" className="gd-l-logo" aria-label="G and D home">
           G&amp;D
-          <Sparkles size={18} strokeWidth={1.6} aria-hidden="true" />
         </Link>
-        <nav className="gd-home-nav-links" aria-label="Main navigation">
+        <nav className="gd-l-nav-links" aria-label="Main navigation">
           <a href="#how-it-works">How it works</a>
           <a href="#workspace-preview">The workspace</a>
         </nav>
@@ -330,161 +236,97 @@ function Landing() {
       </header>
 
       <main id="main-content">
-        <section className="gd-home-hero gd-home-container" aria-labelledby="hero-heading">
-          <div className="gd-home-hero-copy">
-            <p className="gd-home-eyebrow">
-              <span className="gd-home-eyebrow-rule" /> MADE FOR THE WAY YOU STUDY
-            </p>
+        <section className="gd-l-hero gd-l-wrap" aria-labelledby="hero-heading">
+          <div className="gd-l-hero-copy">
+            <p className="gd-l-mono gd-l-accent">MADE FOR BIG TEXTBOOKS</p>
             <h1 id="hero-heading">
               Less searching.
               <br />
               <span>More clarity.</span>
             </h1>
-            <p className="gd-home-intro">
-              Big textbooks. Full lecture folders. That one idea you just can't get your head
-              around.
-            </p>
-            <p className="gd-home-description">
-              Bring your material together. Ask better questions. Make understanding your next
-              habit.
+            <p className="gd-l-lead">
+              Ask your textbook a question. G&amp;D answers from your own files and shows you the
+              exact page, so you can check it in seconds.
             </p>
             <AuthCard />
-            <a className="gd-home-discover" href="#how-it-works">
-              <ArrowDown size={14} aria-hidden="true" /> A better way to work through it
-            </a>
+            <p className="gd-l-small">Every answer carries its PDF page and book page.</p>
           </div>
-          <EntranceMemes />
+          <DemoCard />
         </section>
 
-        <div className="gd-home-materials gd-home-container">
-          <p>
-            YOUR MATERIAL. <span>ALL IN ONE PLACE.</span>
-          </p>
-          <div>
-            <span>
-              <FileText size={15} aria-hidden="true" /> PDFs & textbooks
-            </span>
-            <span>
-              <Layers size={15} aria-hidden="true" /> Lecture slides
-            </span>
-            <span>
-              <BookOpen size={15} aria-hidden="true" /> Notes & documents
-            </span>
-          </div>
-        </div>
+        <section className="gd-l-bring gd-l-wrap" aria-label="What you can bring">
+          <span className="gd-l-mono">BRING ANY OF THESE</span>
+          <span>Textbooks up to {UPLOAD_LIMIT_LABEL} a file</span>
+          <span>Lecture slides</span>
+          <span>Notes and documents</span>
+          <span>Photos of handouts</span>
+        </section>
 
-        <section
-          id="how-it-works"
-          className="gd-home-features gd-home-container"
-          aria-labelledby="features-heading"
-        >
-          <div className="gd-home-section-heading">
-            <p className="gd-home-eyebrow">LESS FRICTION. MORE FOCUS.</p>
-            <h2 id="features-heading">
-              A good study session.
-              <br />
-              <span>From start to finish.</span>
-            </h2>
-            <p>
-              One connected workspace for the material you have and the understanding you’re working
-              towards.
-            </p>
-          </div>
-          <div className="gd-home-feature-grid">
-            {FEATURES.map(({ number, icon: Icon, title, description, detail }) => (
-              <article key={number} className="gd-home-feature">
-                <div className="gd-home-feature-top">
-                  <span>{number}</span>
-                  <Icon size={22} strokeWidth={1.4} aria-hidden="true" />
-                </div>
-                <h3>{title}</h3>
-                <p>{description}</p>
-                <span className="gd-home-feature-detail">{detail}</span>
-              </article>
-            ))}
+        <section className="gd-l-compare gd-l-wrap" aria-labelledby="compare-heading">
+          <h2 id="compare-heading">Same textbook. A very different night before the exam.</h2>
+          <div className="gd-l-compare-grid">
+            <div>
+              <p className="gd-l-mono">WITHOUT G&amp;D</p>
+              <p>
+                Flipping through 1,394 pages at 11pm, half sure the answer is in chapter 9, and
+                screenshots from the group chat you can't trace back to anything.
+              </p>
+            </div>
+            <div className="gd-l-compare-with">
+              <p className="gd-l-mono gd-l-accent">WITH G&amp;D</p>
+              <p>
+                You ask once. You read the answer, then the page it came from. You close the book
+                knowing exactly where it's written.
+              </p>
+            </div>
           </div>
         </section>
 
-        <section
-          className="gd-home-showcase gd-home-container"
-          aria-label="Explore the G and D workspace"
-        >
-          <div className="gd-home-section-heading">
-            <p className="gd-home-eyebrow">FROM STUDY MOOD TO STUDY FLOW</p>
-            <h2>
-              Your next “I get it.”
-              <br />
-              <span>See how it starts.</span>
-            </h2>
-            <p>Choose a subject and explore how a question becomes a clearer understanding.</p>
-          </div>
-          <WorkspacePreview />
+        <section id="how-it-works" className="gd-l-how gd-l-wrap" aria-labelledby="how-heading">
+          <p className="gd-l-mono gd-l-accent">HOW IT WORKS</p>
+          <h2 id="how-heading">From the book you have to the answer you can trust.</h2>
+          <ol className="gd-l-steps">
+            <li>
+              <span className="gd-l-mono">01</span>
+              <h3>Bring your books</h3>
+              <p>
+                Upload the textbooks, slides and notes you already study from. They're read once and
+                kept in folders by course.
+              </p>
+            </li>
+            <li>
+              <span className="gd-l-mono">02</span>
+              <h3>Ask in your own words</h3>
+              <p>
+                Answers are built from your files and tagged with the PDF page and the book page.
+                Tap a page to see it highlighted.
+              </p>
+            </li>
+            <li>
+              <span className="gd-l-mono">03</span>
+              <h3>Make it stick</h3>
+              <p>
+                Turn the same pages into a roadmap, practice questions or a Last Minute sheet the
+                night before.
+              </p>
+            </li>
+          </ol>
         </section>
 
-        <section className="gd-home-workflow gd-home-container" aria-labelledby="workflow-heading">
-          <div className="gd-home-workflow-art" aria-hidden="true">
-            <div className="gd-home-workflow-orbit" />
-            <div className="gd-home-workflow-node gd-home-workflow-node-book">
-              <BookOpen size={24} strokeWidth={1.5} />
-              <span>Your material</span>
-            </div>
-            <div className="gd-home-workflow-center">
-              <span>G&amp;D</span>
-            </div>
-            <div className="gd-home-workflow-node gd-home-workflow-node-search">
-              <Search size={21} strokeWidth={1.5} />
-              <span>Your questions</span>
-            </div>
-            <div className="gd-home-workflow-node gd-home-workflow-node-clarity">
-              <Sparkles size={20} strokeWidth={1.5} />
-              <span>Your understanding</span>
-            </div>
-            <span className="gd-home-workflow-caption">CONNECT THE DOTS.</span>
-          </div>
-          <div className="gd-home-workflow-copy">
-            <p className="gd-home-eyebrow">YOUR LEARNING, CONNECTED</p>
-            <h2 id="workflow-heading">
-              Stay with the thought.
-              <br />
-              <span>We’ll help with the rest.</span>
-            </h2>
-            <p>
-              Move from a question to an explanation to practice, without losing your place. Your
-              library and your learning belong together.
-            </p>
-            <ol className="gd-home-workflow-steps">
-              <li>
-                <span>1</span>
-                <div>
-                  <strong>Bring what you’re studying</strong>
-                  <p>Upload your files and organise them into folders.</p>
-                </div>
-              </li>
-              <li>
-                <span>2</span>
-                <div>
-                  <strong>Make the difficult bits clearer</strong>
-                  <p>Choose your material and ask what’s on your mind.</p>
-                </div>
-              </li>
-              <li>
-                <span>3</span>
-                <div>
-                  <strong>Put your understanding to work</strong>
-                  <p>Make a roadmap and practise the topics that matter.</p>
-                </div>
-              </li>
-            </ol>
-          </div>
-        </section>
-
-        <section className="gd-home-final gd-home-container" aria-labelledby="final-heading">
-          <p className="gd-home-eyebrow">YOUR NEXT “I GET IT” STARTS HERE.</p>
-          <h2 id="final-heading">
-            Make room for
-            <br />
-            <span>better understanding.</span>
+        <section className="gd-l-page gd-l-wrap" aria-labelledby="page-heading">
+          <h2 id="page-heading">
+            Be the one who always knows <span>the page.</span>
           </h2>
+          <ul>
+            <li>Walk into the ward round knowing where it's written.</li>
+            <li>Settle the group-chat argument with a page number.</li>
+            <li>Revise from the source, not from someone's screenshot.</li>
+          </ul>
+        </section>
+
+        <section className="gd-l-final gd-l-wrap" aria-labelledby="final-heading">
+          <p className="gd-l-mono gd-l-accent">YOUR NEXT “I GET IT” STARTS HERE</p>
+          <h2 id="final-heading">Make room for better understanding.</h2>
           <Link
             to={user ? "/app/chat" : "/auth"}
             search={user ? undefined : { mode: "signup" }}
@@ -493,24 +335,20 @@ function Landing() {
             {user ? "Open your workspace" : "Start your workspace"}{" "}
             <ArrowRight size={18} aria-hidden="true" />
           </Link>
-          <p>Your textbooks. Your questions. Your way forward.</p>
+          <p className="gd-l-small">
+            Free to start. {FREE_QUESTIONS_PER_DAY} questions a day, reset at midnight UTC.
+          </p>
         </section>
       </main>
 
-      <footer className="gd-home-footer gd-home-container">
-        <div className="gd-home-footer-top">
-          <Link to="/" className="gd-home-logo" aria-label="G and D home">
-            G&amp;D
-          </Link>
-          <p>A little clarity goes a long way.</p>
-          <Link to="/privacy">
-            Privacy Policy <ArrowRight size={13} aria-hidden="true" />
-          </Link>
-        </div>
-        <div className="gd-home-footer-bottom">
+      <footer className="gd-l-footer gd-l-wrap">
+        <span>
+          <strong>G&amp;D</strong> · A little clarity goes a long way.
+        </span>
+        <span className="gd-l-footer-right">
+          <Link to="/privacy">Privacy Policy</Link>
           <span>© {new Date().getFullYear()} G&amp;D</span>
-          <span>BUILT FOR CURIOUS MINDS.</span>
-        </div>
+        </span>
       </footer>
     </div>
   );
