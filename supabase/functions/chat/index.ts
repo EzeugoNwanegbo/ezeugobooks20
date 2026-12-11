@@ -181,12 +181,14 @@ const MAX_DOC_CHARS_TOTAL = 120_000;
 // One Source line per document: an answer using pages 359 and 360 of the same
 // book used to arrive with two near-identical Source lines.
 const ONE_SOURCE_PER_DOCUMENT = `ONE "Source:" LINE PER DOCUMENT. When several pages of the same document support the answer, list them all on that document's single line, lowest first - "Source: <document name>, PDF pages 359-360 (book pages 344-345)" or "Page 214, 216". Never write a second Source line for a document you have already cited.`;
-// Exact quotes: the student asked to see the book's own words before the
-// explanation. The app checks every quote against the excerpts and deletes any
-// it cannot find, so a paraphrase in quote marks is simply lost.
-const EXACT_QUOTE_RULE = `EXACT QUOTE. Directly under the Source line(s), before any explanation, quote the one or two sentences from the excerpts that the answer rests on, each on its own line as a Markdown blockquote in this form:
-> "<words copied exactly from the excerpt>" - PDF page N
-Copy the words character for character: do not fix spelling, do not reword, do not join sentences from different places (use "..." where you skip words). Keep each quote under 40 words. Never quote general knowledge. If no excerpt states the point directly, leave the quote out rather than paraphrase.`;
+// Exact quotes, inline: wherever the answer states something the book says, that
+// sentence is the book's own words in quote marks with its page right after it.
+// The app checks every quoted sentence against the excerpts; one it cannot find
+// loses its quote marks (the page stays), so a paraphrase is never shown as a quote.
+const EXACT_QUOTE_RULE = `INLINE EXACT QUOTES. Whenever a sentence in the answer states a fact taken from the excerpts, write that sentence as the book's own words in double quotes, followed immediately by the page it came from, inside the paragraph or bullet where it belongs:
+"<words copied exactly from the excerpt>" (PDF page N)
+or, when the excerpt label gives a book page too: "<exact words>" (PDF page N, book page M).
+Copy the words character for character: do not fix spelling, do not reword, do not join sentences from different places (use "..." where you skip words). Keep each quote under 40 words. Your own explanation, analogies and general knowledge stay outside quote marks and carry no page. Never put quote marks around words that are not in the excerpts.`;
 const DEEPSEEK_CHAT_TIMEOUT_MS = 75_000;
 const DEEPSEEK_DOCUMENT_TIMEOUT_MS = 95_000;
 const GPT_REWRITE_START_TIMEOUT_MS = 45_000;
@@ -593,7 +595,7 @@ function modeInstruction(mode: Mode, examFormat: string): string {
 - HARD LIMIT: 3 short paragraphs maximum. Condense the draft - do not expand it.
 - Use plain English and one real-world analogy to make the concept click.
 - No jargon without an immediate plain-English explanation.
-- If the research draft has a source, keep the required "Source:" line and the exact-quote lines under it - they sit above the 3 paragraphs and do not count toward the limit. Do not drop them to save space.`;
+- If the research draft has a source, keep the required "Source:" line - it sits above the 3 paragraphs and does not count toward the limit. Do not drop it to save space. Quoted sentences with their page still belong inside the paragraphs.`;
 }
 
 /** System prompt for DeepSeek - pure fact extraction, no style. */
@@ -640,7 +642,7 @@ The student wants connections drawn ACROSS subjects/folders.
 5. Only after genuinely checking every excerpt, if the relevant info is truly not in the files, say so plainly in the answer before adding anything from general knowledge. Do not give up early.`
     : `3. Start with "Exact answer:" and give the answer in one or two clear sentences.
 4. Then write "Where found:" and list document names plus page numbers wherever available, copying BOTH numbers when a label shows "[Page 47 | Book page 23]" (PDF sheet and the page printed on the page). If an excerpt has no page number, give the document name alone - never cite an internal chunk or excerpt index.
-5. Then write "Exact quotes:" and copy, word for word, the one or two sentences from the excerpts that the answer rests on, each in double quotes followed by its page label. Do not correct or reword them - they are shown to the student as the book's own words.
+5. Then write "Exact quotes:" and copy, word for word, every sentence from the excerpts that the answer relies on, each in double quotes followed by its page label. Do not correct or reword them - they are shown to the student as the book's own words.
 5b. Then write "Evidence:" and include the remaining relevant facts with source labels.
 6. Only after genuinely checking every excerpt, if the relevant info is truly not in the files, clearly say "I could not find an exact hit in your files" before adding any "[General knowledge]". Do not give up early.
 7. Do not apply Simplified, Detailed, Detailed+, or Storytelling style. A later step will do the final explanation.`;
@@ -870,7 +872,7 @@ RULES:
 - CITATION (mandatory, overrides every mode length/format limit): whenever the research draft contains a "Where found:" section or any document name with a page number, you MUST reproduce it as a short "Source:" line near the top of the answer, formatted exactly as "Source: <document name>, Page N". This line is required even in Simplified mode and never counts against the paragraph limit. Never drop, summarise away, or bury the source in prose.
 - TWO PAGE NUMBERS, when the draft has them: write "Source: <document name>, PDF page 47 (book page 23)". The first is where it sits in the file, the second is the number printed on the page - a scanned book's front matter makes them differ, and a student with the physical book can only use the second. Never invent the book page when the draft gives only one number.
 - ${ONE_SOURCE_PER_DOCUMENT}
-- ${EXACT_QUOTE_RULE} Take the quotes from the draft's "Exact quotes:" section, unchanged.
+- ${EXACT_QUOTE_RULE} Take the quoted sentences from the draft's "Exact quotes:" section, unchanged, and place each one in the part of the answer where that fact is made.
 - Copy the page number verbatim from the research draft. If the draft gives no page number, cite the document name alone - never fall back to an internal chunk or excerpt index, and never invent a page the draft did not provide.
 - The "never mention internal steps" identity rule does NOT apply to source citations: document names and page labels are the student's own uploaded material and must always be shown.
 - If the summary says "[General knowledge]", keep that label so the student knows.

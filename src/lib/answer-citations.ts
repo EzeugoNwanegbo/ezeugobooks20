@@ -141,11 +141,27 @@ function squash(text: string): string {
 const QUOTE_LINE = /^\s*>\s*(?:[*_]{1,2})?["“](.+?)["”](?:[*_]{1,2})?(.*)$/;
 
 /**
- * Keep a blockquoted quotation only if its words appear in the excerpts that
- * were sent with the question. "…" or "..." splits a quote into parts that
+ * Check every quotation against the excerpts that were sent with the question:
+ * inline "…" (PDF page N) quotes and blockquoted quote lines. "…" or "..." splits a quote into parts that
  * must each be found. Blockquotes that are not quotations (no quote marks)
  * are not touched.
  */
+// "exact words" (PDF page 360) / “…” (Page 12) / "…" (PDF page 3, book page 1)
+const INLINE_QUOTE =
+  /(\*{0,2})["“]([^"“”\n]{8,}?)["”](\*{0,2})(\s*\((?:pdf\s+)?pages?\s[^)\n]*\))/gi;
+
+function foundIn(haystack: string, quote: string): boolean {
+  const parts = quote
+    .split(/…|\.\.\./)
+    .map(squash)
+    .filter((p) => p.length > 0);
+  return (
+    parts.length > 0 &&
+    parts.reduce((n, p) => n + p.length, 0) >= 12 &&
+    parts.every((p) => haystack.includes(p))
+  );
+}
+
 export function keepVerifiedQuotes(
   markdown: string,
   excerpts: string[],
@@ -158,25 +174,34 @@ export function keepVerifiedQuotes(
   const out: string[] = [];
   for (const line of markdown.split("\n")) {
     if (FENCE.test(line)) inFence = !inFence;
-    const m = inFence ? null : line.match(QUOTE_LINE);
-    if (!m) {
+    if (inFence) {
       out.push(line);
       continue;
     }
-    const parts = m[1]!
-      .split(/…|\.\.\./)
-      .map(squash)
-      .filter((p) => p.length > 0);
-    const ok =
-      parts.length > 0 &&
-      parts.reduce((n, p) => n + p.length, 0) >= 12 &&
-      parts.every((p) => haystack.includes(p));
-    if (ok) {
-      kept += 1;
-      out.push(line);
-    } else {
-      dropped += 1;
+    // Old-style blockquote quote on its own line: keep or drop the whole line.
+    const block = line.match(QUOTE_LINE);
+    if (block && !INLINE_QUOTE.test(line)) {
+      if (foundIn(haystack, block[1]!)) {
+        kept += 1;
+        out.push(line);
+      } else {
+        dropped += 1;
+      }
+      continue;
     }
+    INLINE_QUOTE.lastIndex = 0;
+    // Inline: "exact words" (PDF page N). Unverified → the sentence stays with
+    // its page, but without quote marks, so it no longer claims to be verbatim.
+    out.push(
+      line.replace(INLINE_QUOTE, (whole, b1: string, text: string, b2: string, page: string) => {
+        if (foundIn(haystack, text)) {
+          kept += 1;
+          return whole;
+        }
+        dropped += 1;
+        return `${b1}${text}${b2}${page}`;
+      }),
+    );
   }
   return { markdown: out.join("\n").replace(/\n{3,}/g, "\n\n"), kept, dropped };
 }
