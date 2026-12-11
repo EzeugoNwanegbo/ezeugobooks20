@@ -110,12 +110,33 @@ export function citationText(title: string, page: Pick<SourcePage, "pdf" | "book
 }
 
 /** A file name as a title: no extension, no underscores or dashes for spaces. */
+/**
+ * A readable name for an uploaded file (redesign phase 5): drops the
+ * extension, download-site prefixes ("dokumen.pub_", "z-lib.org"), and ISBN
+ * or hash tails. The stored file_name is never changed by this.
+ */
 export function displayTitle(fileName: string): string {
-  return (
-    fileName
-      .replace(/\.(pdf|pptx?|docx?|txt|png|jpe?g)$/i, "")
-      .replace(/[_]+/g, " ")
-      .replace(/\s{2,}/g, " ")
-      .trim() || fileName
-  );
+  const cleaned = fileName
+    .replace(/\.(pdf|pptx?|docx?|txt|png|jpe?g|webp|epub)$/i, "")
+    .replace(/^(dokumen\.pub|pdfcoffee\.com|vdoc\.pub|ebin\.pub|epdf\.pub)[_\-\s]+/i, "")
+    .replace(/[\s_-]*[([]?\s*(z-?lib(rary)?(\.org)?|libgen(\.\w+)?|anna'?s archive)\s*[)\]]?/gi, "")
+    .replace(/[_]+/g, " ")
+    .replace(
+      /[\s-]*\b(?:isbn[\s:-]*)?(?:97[89][\s-]?)?\d{1,5}[\s-]?\d{1,7}[\s-]?\d{1,7}[\s-]?[\dx]\b\s*$/i,
+      (m) => (m.replace(/[^\dx]/gi, "").length >= 10 ? "" : m),
+    )
+    .replace(/[\s.-]+[0-9a-f]{8,}$/i, "")
+    .replace(/[\s.,-]+$/g, "")
+    .replace(/[\s-]*\b\d*\s*nbsped\b/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  // A download slug ("davidsons-principles-of-medicine"): hyphens to spaces
+  // and a capital first letter.
+  const unslugged =
+    !cleaned.includes(" ") && cleaned.includes("-") ? cleaned.replace(/-+/g, " ") : cleaned;
+  const titled =
+    unslugged === unslugged.toLowerCase()
+      ? unslugged.charAt(0).toUpperCase() + unslugged.slice(1)
+      : unslugged;
+  return titled || fileName;
 }

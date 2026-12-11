@@ -84,9 +84,9 @@ function disabledReason(doc: Doc): string | null {
   const kind = fileKind(doc);
   if (!kind) return "Use PDF, PowerPoint, Word, text, or image notes.";
   if ((kind === "pdf" || kind === "pptx") && (doc.page_count ?? 0) > MAX_PAGES) {
-    return `${kind === "pptx" ? "PowerPoint" : "PDF"} is over ${MAX_PAGES} ${
-      kind === "pptx" ? "slides" : "pages"
-    }. Shorten it first.`;
+    return kind === "pptx"
+      ? `PowerPoint is over ${MAX_PAGES} slides. Shorten it first.`
+      : `PDF is over ${MAX_PAGES} pages. Tap to choose up to ${MAX_PAGES}.`;
   }
   if (doc.extract_status && doc.extract_status !== "ready") {
     return "Still processing. Try again when it is ready.";
@@ -287,8 +287,44 @@ export function LastMinutePage() {
   );
   const safeName = filenameSafe(title);
 
+  // A PDF over the page limit: choose a chapter or page range instead of
+  // being turned away (redesign phase 5). The server reads only those pages.
+  const [rangeDoc, setRangeDoc] = useState<Doc | null>(null);
+  const [rangeFrom, setRangeFrom] = useState("1");
+  const [rangeTo, setRangeTo] = useState(String(MAX_PAGES));
+  const rangeFromN = Number(rangeFrom);
+  const rangeToN = Number(rangeTo);
+  const rangeError = !rangeDoc
+    ? null
+    : !Number.isInteger(rangeFromN) || !Number.isInteger(rangeToN) || rangeFromN < 1
+      ? "Enter whole page numbers."
+      : rangeToN < rangeFromN
+        ? "The last page comes before the first."
+        : rangeToN > (rangeDoc.page_count ?? 0)
+          ? `This file has ${rangeDoc.page_count} pages.`
+          : rangeToN - rangeFromN + 1 > MAX_PAGES
+            ? `That is ${rangeToN - rangeFromN + 1} pages. Choose ${MAX_PAGES} or fewer.`
+            : null;
+  const applyRange = () => {
+    if (!rangeDoc || rangeError) return;
+    const pages = Array.from({ length: rangeToN - rangeFromN + 1 }, (_, i) => rangeFromN + i);
+    setPagePick((current) => ({ ...current, [rangeDoc.id]: pages }));
+    setSelected((current) =>
+      current.includes(rangeDoc.id) || current.length >= MAX_DOCS
+        ? current
+        : [...current, rangeDoc.id],
+    );
+    setRangeDoc(null);
+  };
+
   const toggleDoc = (doc: Doc) => {
     const reason = blockedReason(doc);
+    if (reason && fileKind(doc) === "pdf" && reason.includes("is over")) {
+      setRangeDoc(doc);
+      setRangeFrom("1");
+      setRangeTo(String(Math.min(MAX_PAGES, doc.page_count ?? MAX_PAGES)));
+      return;
+    }
     if (reason) {
       toast.error(reason);
       return;
@@ -465,7 +501,7 @@ export function LastMinutePage() {
                       className={`flex min-h-[5.75rem] items-start gap-3 rounded-xl border p-3 text-left transition-colors duration-150 ${
                         selectedDoc
                           ? "border-pop/50 bg-pop/10"
-                          : reason
+                          : reason && !reason.includes("Tap to choose")
                             ? "border-border bg-background/40 opacity-60"
                             : "border-border bg-background/40 hover:border-pop/30 hover:bg-foreground/[0.02]"
                       }`}
@@ -512,6 +548,70 @@ export function LastMinutePage() {
                   );
                 })}
               </div>
+
+              {rangeDoc && (
+                <form
+                  className="mt-4 rounded-xl border border-pop/40 bg-pop/[0.06] p-4"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    applyRange();
+                  }}
+                >
+                  <p className="text-sm font-medium">
+                    Choose up to {MAX_PAGES} pages of {rangeDoc.file_name}
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    It has {rangeDoc.page_count} pages. Pick a chapter or the pages you need (PDF
+                    page numbers).
+                  </p>
+                  <div className="mt-3 flex flex-wrap items-end gap-3">
+                    <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                      From page
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={rangeDoc.page_count ?? undefined}
+                        value={rangeFrom}
+                        onChange={(e) => setRangeFrom(e.target.value)}
+                        className="h-11 w-28 rounded-lg border border-border bg-background px-3 text-sm text-foreground"
+                        autoFocus
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                      To page
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={rangeDoc.page_count ?? undefined}
+                        value={rangeTo}
+                        onChange={(e) => setRangeTo(e.target.value)}
+                        className="h-11 w-28 rounded-lg border border-border bg-background px-3 text-sm text-foreground"
+                      />
+                    </label>
+                    <button
+                      type="submit"
+                      disabled={!!rangeError}
+                      className="btn-pop h-11 rounded-lg px-4 text-sm font-semibold disabled:opacity-50"
+                    >
+                      Use these pages
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRangeDoc(null)}
+                      className="h-11 rounded-lg px-3 text-sm text-muted-foreground hover:text-foreground"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  {rangeError && (
+                    <p className="mt-2 text-xs text-destructive" role="alert">
+                      {rangeError}
+                    </p>
+                  )}
+                </form>
+              )}
 
               <div className="mt-5 flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">

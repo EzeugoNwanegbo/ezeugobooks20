@@ -48,7 +48,9 @@ import {
   Search,
   Sparkles,
   X,
+  Pencil,
 } from "lucide-react";
+import { displayTitle } from "@/lib/source-pages";
 import { LoadingDots } from "@/components/loading-dots";
 import "@/study-pages.css";
 
@@ -599,6 +601,21 @@ export function LibraryPage() {
     if (!user) return null;
     if (file.size > MAX_UPLOAD_BYTES) {
       toast.error(`"${file.name}" is too large (max 500 MB)`);
+      return null;
+    }
+    // The same file again (same size, same name once cleaned): point at the
+    // copy the student already has instead of reading and storing it twice.
+    // Across students, identical books are already shared through the
+    // content-hash pool below.
+    const sameFile = docs.find(
+      (d) =>
+        d.file_size === file.size &&
+        displayTitle(d.file_name).toLowerCase() === displayTitle(file.name).toLowerCase(),
+    );
+    if (sameFile) {
+      toast(`"${displayTitle(file.name)}" is already in your library`, {
+        description: "Using the copy you already have.",
+      });
       return null;
     }
     // Breadcrumb + stage marker: if the browser tab dies mid-processing (Android
@@ -1404,6 +1421,19 @@ export function LibraryPage() {
     setNewFolderName("");
   };
 
+  // Rename a file (redesign phase 5). Answers cite file_name, so new answers
+  // use the new name; older answers keep the name they were written with.
+  const renameDoc = async (doc: DocRow) => {
+    const name = prompt("Rename file", displayTitle(doc.file_name))?.trim();
+    if (!name || name === doc.file_name) return;
+    const { error } = await supabase.from("documents").update({ file_name: name }).eq("id", doc.id);
+    if (error) toast.error(error.message);
+    else {
+      toast.success("Renamed");
+      refresh();
+    }
+  };
+
   const moveDoc = async (docId: string, folderId: string | null) => {
     const { error } = await supabase
       .from("documents")
@@ -2068,6 +2098,7 @@ export function LibraryPage() {
                     allFolders={folders}
                     onDelete={onDelete}
                     onMove={moveDoc}
+                    onRename={renameDoc}
                     onShare={shareToLibrary}
                     shareStatus={sharedStatus[d.id]}
                     onAsk={(doc) => {
@@ -2209,6 +2240,7 @@ function DocumentCard({
   allFolders,
   onDelete,
   onMove,
+  onRename,
   onShare,
   shareStatus,
   onAsk,
@@ -2220,6 +2252,7 @@ function DocumentCard({
   allFolders: FolderRow[];
   onDelete: (doc: DocRow) => void;
   onMove: (docId: string, folderId: string | null) => void;
+  onRename: (doc: DocRow) => void;
   onShare: (doc: DocRow) => void;
   onAsk: (doc: DocRow) => void;
   /** Submission status if this doc was already offered to the library. */
@@ -2268,6 +2301,16 @@ function DocumentCard({
             <>
               <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} />
               <div className="absolute right-0 top-full z-20 mt-1 w-52 overflow-hidden rounded-xl border border-border bg-surface shadow-lg">
+                <button
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onRename(doc);
+                  }}
+                  className="flex min-h-11 w-full items-center gap-2 border-b border-border px-3 py-2 text-left text-sm hover:bg-surface-elevated"
+                >
+                  <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
+                  Rename
+                </button>
                 <div className="border-b border-border px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                   Move to
                 </div>
@@ -2317,7 +2360,7 @@ function DocumentCard({
           className="gd-document-title text-sm font-semibold tracking-[-0.01em]"
           title={doc.file_name}
         >
-          {doc.file_name}
+          {displayTitle(doc.file_name)}
         </div>
         <div className="mt-1 truncate text-xs text-muted-foreground">{meta}</div>
         {/* What actually went wrong, in the student's words, on the file it
