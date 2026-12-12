@@ -5,13 +5,24 @@ const assert = require("node:assert/strict"),
   ts = require("typescript");
 let calls = 0,
   lastPrompt = "";
+// Distinct stems: near-identical ones are now dropped as reworded repeats.
+const STEMS = [
+  "Which change increases cardiac output during exercise?",
+  "Sympathetic stimulation of the sinoatrial node produces which effect?",
+  "Raised venous return alters ventricular filling how?",
+  "Vagal discharge acting upon pacemaker tissue causes what?",
+  "Adrenaline released during fright modifies myocardial performance how?",
+  "Hypovolaemia following haemorrhage triggers which compensatory response?",
+  "Atropine administration influences resting pulse how?",
+];
 const good = (i) => ({
-  prompt: `Which change increases output in example ${i}?`,
+  prompt: i in STEMS ? STEMS[i] : `Unrelated fixture stem number ${i}?`,
   options: [
     { id: "A", text: "A faster heart rate" },
     { id: "B", text: "A slower heart rate" },
     { id: "C", text: "A lower stroke volume" },
     { id: "D", text: "A smaller stroke volume" },
+    { id: "E", text: "A reduced ejection fraction" },
   ],
   correct_answer: "A",
   explanation: "Option A increases output; option B reduces it.",
@@ -94,11 +105,11 @@ const { generateOneType } = load(
   );
   assert.equal(calls, 1);
   assert.equal(result.length, 5);
-  assert.ok(result.every((q) => q.options.length === 4 && q.difficulty === "medium"));
+  assert.ok(result.every((q) => q.options.length === 5 && q.difficulty === "medium"));
   assert.ok(!result.some((q) => q.prompt.includes("99")));
   assert.ok(lastPrompt.includes("QUESTION MODE: RECALL"));
-  assert.ok(lastPrompt.includes("Exactly FOUR options"));
-  const counts = ["A", "B", "C", "D"].map(
+  assert.ok(lastPrompt.includes("Exactly FIVE options"));
+  const counts = ["A", "B", "C", "D", "E"].map(
     (id) => result.filter((q) => q.correct_answer === id).length,
   );
   assert.ok(Math.max(...counts) - Math.min(...counts) <= 1);
