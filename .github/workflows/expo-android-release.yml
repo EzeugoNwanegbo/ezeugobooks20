@@ -22,8 +22,9 @@ jobs:
       run:
         working-directory: gandd-mobile
     env:
-      EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-      EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      # Public values (they ship inside every app and web bundle); secrets win if set.
+      EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://ptditjhezxiwdeqqoezc.supabase.co' }}
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_kAXXxXvuJIkkpodnTCJIJg_X-JPaZhfunction' }}
       NODE_ENV: production
     steps:
       - uses: actions/checkout@v4
