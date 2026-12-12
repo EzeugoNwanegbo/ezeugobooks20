@@ -903,7 +903,16 @@ function questionUserPrompt(
   count: number,
   exclude: string[],
   difficulty: DifficultyLevel,
+  // Which of several batches written at the same time this is. Parallel
+  // batches cannot see each other, so each is pointed at its own part of the
+  // excerpts; otherwise they all reach for the same high-yield facts and the
+  // duplicates are thrown away.
+  share?: { index: number; of: number },
 ): string {
+  const shareLine =
+    share && share.of > 1
+      ? `\nPARALLEL BATCH ${share.index + 1} OF ${share.of}: other batches are being written at the same time from the same excerpts. Split the excerpts, in order, into ${share.of} equal parts and take your questions mainly from part ${share.index + 1}, so the batches cover different material and never repeat each other.\n`
+      : "";
   return `${profileBlock(body.profile)}
 
 Topic:
@@ -911,7 +920,7 @@ ${JSON.stringify(body.topic || {}, null, 2)}
 
 Question type requested: ${type} (ALL questions in this batch must be "${type}")
 Number of questions: ${count}
-
+${shareLine}
 ${difficultyInstruction(difficulty, type)}
 
 Already asked (do NOT repeat or paraphrase these):
@@ -1113,7 +1122,7 @@ async function generateOneType(
           deepSeekKey,
           openAiKey,
           QUESTION_SYSTEM,
-          questionUserPrompt(body, type, need, exclude, difficulty),
+          questionUserPrompt(body, type, need, exclude, difficulty, { index: i, of: rounds }),
         )
           .then((r) => {
             console.log(

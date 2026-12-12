@@ -806,178 +806,45 @@ export function BattleRoyalePage() {
         <>
           <PageHeader eyebrow="Setting up a match" title={`Battle @${opponent.username}`} />
 
-          {/* Format */}
-          <Panel>
-            <SectionTitle icon={<Swords className="h-4 w-4" />} title="Format" />
-            <div className="mt-3 space-y-2">
-              <button
-                type="button"
-                onClick={() => setFormat("single")}
-                disabled={sending}
-                className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-                  format === "single"
-                    ? "border-pop/40 bg-pop/10"
-                    : "border-border bg-background/40 hover:border-pop/30 hover:bg-foreground/[0.02]"
-                }`}
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-semibold tracking-[-0.01em]">
-                    Whole-file overview
-                  </span>
-                  <span className="block text-xs text-muted-foreground">
-                    One round. Finish it, see the result.
-                  </span>
-                </span>
-                {format === "single" && <Check className="h-4 w-4 shrink-0 text-pop" />}
-              </button>
-              <button
-                type="button"
-                onClick={BATTLE_SCHEMA_APPLIED ? () => setFormat("roadmap") : explainRoadmapLocked}
-                disabled={sending}
-                className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors disabled:cursor-not-allowed ${
-                  BATTLE_SCHEMA_APPLIED
-                    ? format === "roadmap"
-                      ? "border-pop/40 bg-pop/10 disabled:opacity-60"
-                      : "border-border bg-background/40 hover:border-pop/30 hover:bg-foreground/[0.02] disabled:opacity-60"
-                    : "border-border bg-background/40 opacity-60"
-                }`}
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-semibold tracking-[-0.01em]">Roadmap</span>
-                  <span className="block text-xs text-muted-foreground">
-                    A win for each roadmap topic.
-                  </span>
-                </span>
-                {BATTLE_SCHEMA_APPLIED ? (
-                  format === "roadmap" && <Check className="h-4 w-4 shrink-0 text-pop" />
-                ) : (
-                  <>
-                    <span className="rounded-full border border-border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      Soon
-                    </span>
-                    <Lock className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                  </>
-                )}
-              </button>
-            </div>
-          </Panel>
-
-          {format === "single" ? (
-            <>
-              {/* File */}
-              <Panel>
-                <SectionTitle icon={<FileText className="h-4 w-4" />} title="Which file" />
-                {docsLoading ? (
-                  <p className="py-6 text-center text-sm text-muted-foreground">
-                    Loading your files…
-                  </p>
-                ) : docs.length === 0 ? (
-                  <Link
-                    to="/app/library"
-                    className="mt-3 block rounded-xl border border-dashed border-border p-4 text-sm text-pop"
-                  >
-                    Upload a file in Library first.
-                  </Link>
-                ) : (
-                  <div className="mt-3 max-h-60 space-y-2 overflow-y-auto pr-1">
-                    {docs.map((doc) => {
-                      const selected = selectedDocId === doc.id;
-                      return (
-                        <button
-                          key={doc.id}
-                          type="button"
-                          onClick={() => setSelectedDocId(doc.id)}
-                          className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors ${
-                            selected
-                              ? "border-pop/40 bg-pop/10"
-                              : "border-border bg-background/40 hover:border-pop/30 hover:bg-foreground/[0.02]"
-                          }`}
-                        >
-                          <FileText
-                            className={`h-4 w-4 shrink-0 ${selected ? "text-pop" : "text-muted-foreground"}`}
-                          />
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-sm font-semibold tracking-[-0.01em]">
-                              {doc.file_name}
-                            </span>
-                            <span className="block truncate text-xs text-muted-foreground">
-                              {folderName(doc) || "Uncategorised"}
-                            </span>
-                          </span>
-                          {selected && <Check className="h-4 w-4 shrink-0 text-pop" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </Panel>
-
-              {/* Scope */}
-              {selectedDoc && (
-                <Panel>
-                  <SectionTitle icon={<FileText className="h-4 w-4" />} title="Scope" />
-                  <div className="mt-3 flex gap-2">
-                    <ScopePill
-                      label="The whole file"
-                      active={scope === "whole"}
-                      onClick={() => setScope("whole")}
-                    />
-                    <ScopePill
-                      label="A specific topic"
-                      active={scope === "topic"}
-                      onClick={() => setScope("topic")}
-                    />
-                  </div>
-                  {scope === "topic" && (
-                    <Input
-                      value={topicFocus}
-                      onChange={(event) => setTopicFocus(event.target.value)}
-                      placeholder="e.g. Cranial nerves, Consideration in contract law…"
-                      className="mt-3"
-                    />
-                  )}
-                </Panel>
-              )}
-            </>
-          ) : (
-            /* Roadmap picker */
+          <>
+            {/* File */}
             <Panel>
-              <SectionTitle icon={<MapIcon className="h-4 w-4" />} title="Which roadmap" />
-              {plansLoading ? (
+              <SectionTitle icon={<FileText className="h-4 w-4" />} title="Which file" />
+              {docsLoading ? (
                 <p className="py-6 text-center text-sm text-muted-foreground">
-                  Loading your roadmaps…
+                  Loading your files…
                 </p>
-              ) : plans.length === 0 ? (
+              ) : docs.length === 0 ? (
                 <Link
-                  to="/app/studybody"
+                  to="/app/library"
                   className="mt-3 block rounded-xl border border-dashed border-border p-4 text-sm text-pop"
                 >
-                  Build a roadmap in PQ first.
+                  Upload a file in Library first.
                 </Link>
               ) : (
-                <div className="mt-3 space-y-2">
-                  {plans.map((plan) => {
-                    const selected = selectedPlanId === plan.id;
+                <div className="mt-3 max-h-60 space-y-2 overflow-y-auto pr-1">
+                  {docs.map((doc) => {
+                    const selected = selectedDocId === doc.id;
                     return (
                       <button
-                        key={plan.id}
+                        key={doc.id}
                         type="button"
-                        onClick={() => setSelectedPlanId(plan.id)}
+                        onClick={() => setSelectedDocId(doc.id)}
                         className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors ${
                           selected
                             ? "border-pop/40 bg-pop/10"
                             : "border-border bg-background/40 hover:border-pop/30 hover:bg-foreground/[0.02]"
                         }`}
                       >
-                        <MapIcon
+                        <FileText
                           className={`h-4 w-4 shrink-0 ${selected ? "text-pop" : "text-muted-foreground"}`}
                         />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-semibold tracking-[-0.01em]">
-                            {plan.title}
+                            {doc.file_name}
                           </span>
                           <span className="block truncate text-xs text-muted-foreground">
-                            {plan.source_type}
+                            {folderName(doc) || "Uncategorised"}
                           </span>
                         </span>
                         {selected && <Check className="h-4 w-4 shrink-0 text-pop" />}
@@ -986,41 +853,35 @@ export function BattleRoyalePage() {
                   })}
                 </div>
               )}
-
-              {selectedPlan && (
-                <div className="mt-3">
-                  {planTopicsLoading ? (
-                    <p className="py-4 text-center text-sm text-muted-foreground">
-                      Loading topics…
-                    </p>
-                  ) : planTopics.length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-border p-3 text-sm text-muted-foreground">
-                      This roadmap has no topics yet.
-                    </p>
-                  ) : (
-                    <>
-                      <p className="text-xs font-medium text-muted-foreground">
-                        {planTopics.length} round{planTopics.length === 1 ? "" : "s"}
-                      </p>
-                      <ol className="mt-2 space-y-1">
-                        {planTopics.map((t, i) => (
-                          <li key={t.id} className="truncate text-xs text-muted-foreground">
-                            {i + 1}. {t.title}
-                          </li>
-                        ))}
-                      </ol>
-                    </>
-                  )}
-                  {!roadmapDocIds.length && (
-                    <p className="mt-2 flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground">
-                      <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-                      This roadmap has no source files, so it can&apos;t be battled with yet.
-                    </p>
-                  )}
-                </div>
-              )}
             </Panel>
-          )}
+
+            {/* Scope */}
+            {selectedDoc && (
+              <Panel>
+                <SectionTitle icon={<FileText className="h-4 w-4" />} title="Scope" />
+                <div className="mt-3 flex gap-2">
+                  <ScopePill
+                    label="The whole file"
+                    active={scope === "whole"}
+                    onClick={() => setScope("whole")}
+                  />
+                  <ScopePill
+                    label="A specific topic"
+                    active={scope === "topic"}
+                    onClick={() => setScope("topic")}
+                  />
+                </div>
+                {scope === "topic" && (
+                  <Input
+                    value={topicFocus}
+                    onChange={(event) => setTopicFocus(event.target.value)}
+                    placeholder="e.g. Cranial nerves, Consideration in contract law…"
+                    className="mt-3"
+                  />
+                )}
+              </Panel>
+            )}
+          </>
 
           {/* Match settings */}
           <Panel>
@@ -1177,7 +1038,9 @@ function PlayView({
             <p className="font-mono text-[10.5px] uppercase tracking-wide text-muted-foreground">
               MCQ · {index + 1}/{questions.length}
             </p>
-            <p className="mt-2 whitespace-pre-line text-sm font-medium leading-relaxed">{question.prompt}</p>
+            <p className="mt-2 whitespace-pre-line text-sm font-medium leading-relaxed">
+              {question.prompt}
+            </p>
             <div className="mt-3 flex flex-col gap-2">
               {(question.options ?? []).map((option) => {
                 const picked = answers[question.id] === option.id;
