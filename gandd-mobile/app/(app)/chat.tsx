@@ -125,6 +125,7 @@ export default function ChatScreen() {
   const scrollRef = useRef<ScrollView>(null);
   const abortRef = useRef<AbortController | null>(null);
   const conversationIdRef = useRef<string | null>(null);
+  const inputRef = useRef<TextInput>(null);
   const { openId, clearOpen } = useConversation();
 
   // How many Detailed+ answers this student has already had today, counted from
@@ -442,10 +443,21 @@ export default function ChatScreen() {
 
   const newChat = () => {
     haptics.light();
+    // Already on an empty chat: the tap used to change nothing on screen, which
+    // Play review flagged as an unresponsive button. Give visible feedback and
+    // put the cursor in the composer instead.
+    if (messages.length === 0 && !sending) {
+      setDraft("");
+      inputRef.current?.focus();
+      toast.message("You're already in a new chat. Type your question below.");
+      return;
+    }
     abortRef.current?.abort();
     setSending(false);
     setMessages([]);
     conversationIdRef.current = null;
+    toast.message("New chat started.");
+    setTimeout(() => inputRef.current?.focus(), 50);
   };
 
   return (
@@ -565,6 +577,7 @@ export default function ChatScreen() {
                 />
               </Pressable>
               <TextInput
+                ref={inputRef}
                 value={draft}
                 onChangeText={setDraft}
                 placeholder="Ask about your study material..."
@@ -736,8 +749,8 @@ function hostFromUrl(url: string): string {
 
 const styles = StyleSheet.create({
   topBtn: {
-    width: 40,
-    height: 40,
+    width: 44,
+    height: 44,
     borderRadius: 999,
     alignItems: "center",
     justifyContent: "center",

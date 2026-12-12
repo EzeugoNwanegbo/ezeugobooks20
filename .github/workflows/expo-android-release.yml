@@ -1,0 +1,67 @@
+# Builds the Expo (gandd-mobile) Android release bundle for Play.
+# Runs only on the fix/expo-* branches, never on main, so it cannot affect the
+# website deploy. The bundle comes out signed with the throwaway debug key;
+# it is re-signed with the real upload key offline before uploading to Play.
+name: Expo Android release bundle
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["fix/expo-*"]
+    paths:
+      - "gandd-mobile/**"
+      - ".github/workflows/expo-android-release.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: gandd-mobile
+    env:
+      EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      NODE_ENV: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: gandd-mobile/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Check config is present
+        run: |
+          test -n "$EXPO_PUBLIC_SUPABASE_URL" || (echo "missing supabase url" && exit 1)
+          test -n "$EXPO_PUBLIC_SUPABASE_ANON_KEY" || (echo "missing supabase key" && exit 1)
+
+      - run: npm ci
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Generate native Android project
+        run: npx expo prebuild --platform android --no-install --clean
+
+      - name: Build release bundle
+        working-directory: gandd-mobile/android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:bundleRelease --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gandd-expo-release-aab
+          path: gandd-mobile/android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
