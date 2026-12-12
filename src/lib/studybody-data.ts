@@ -42,7 +42,8 @@ export const db = supabase as unknown as AnyDb;
 export type DocRow = {
   id: string;
   file_name: string;
-  extracted_text: string | null;
+  extracted_text?: string | null;
+  page_count?: number | null;
   folder_id: string | null;
   folders?: { name: string | null } | { name: string | null }[] | null;
 };

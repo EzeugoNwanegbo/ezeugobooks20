@@ -1017,7 +1017,9 @@ async function generateOneType(
   // provider rate-limits concurrency this trades a timeout for a throttle. That
   // is the better failure: a throttled batch returns something, and the
   // sequential top-up can close the gap.
-  const batchSize = 10;
+  // FIVE since 2026-12-12: a batch of ten took ~16s to write on gpt-5.6-luna;
+  // halving it halves the longest call, and the extra calls run concurrently.
+  const batchSize = 5;
   const maxBatches = Math.ceil(target / batchSize) + 1;
   // Prefer the student's explicit level; fall back to mapping the adaptive hint.
   const difficulty: DifficultyLevel = questionDifficulty(body.difficulty, body.difficultyHint);

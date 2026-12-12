@@ -15,7 +15,7 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Bring your textbooks, notes and slides together. Ask questions grounded in your material, build study roadmaps and practise what you learn with G&D.",
+          "Bring your textbooks, notes and slides together. Ask questions grounded in your material and practise with exam-style questions on G&D.",
       },
     ],
   }),

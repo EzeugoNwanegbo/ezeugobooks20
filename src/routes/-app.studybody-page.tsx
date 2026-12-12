@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { BrainCircuit, Check, ChevronRight, FileText, Play, Plus, Route, Zap } from "lucide-react";
+import { BrainCircuit, Check, ChevronRight, FileText, Play, Plus, Zap } from "lucide-react";
 import { StageProgress, type ProgressStage } from "@/components/stage-progress";
 import { ChallengeFriendButton } from "@/components/challenge-friend-button";
 import { friendList, socialEnabled, MAX_CHALLENGE_QUESTIONS } from "@/lib/social";
@@ -9,7 +9,6 @@ import { chosenTimerSeconds, timerChoiceBlocker, useTimerChoice } from "@/lib/us
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 import { takeLastMinuteForCoach } from "@/lib/last-minute-handoff";
-import { generateStudyPlan, type StudyRoadmapTopic } from "@/lib/studybody-client";
 import { PageHeader } from "@/components/ui/page-header";
 import { Segmented } from "@/components/ui/segmented";
 import { difficultyLabel } from "@/lib/question-difficulty";
@@ -19,8 +18,6 @@ import {
   db,
   folderName,
   loadPreferredStraightInType,
-  loadStudyDocuments,
-  loadStudyDocumentsSpanning,
   MAX_GENERATED_QUESTIONS,
   STRAIGHT_IN_TYPES,
   type DocRow,
@@ -29,14 +26,10 @@ import {
   type StraightInType,
 } from "@/lib/studybody-data";
 
-const SCOPE_OPTIONS = ["whole", "topic"] as const;
-
-// The two ways in. A roadmap is the structured route — plan the material, then
-// work through it in order. Straight in skips the planning entirely and asks
-// questions from across the whole file right now, for the student who opened
-// the app with an exam tomorrow and does not want a curriculum first.
-const ENTRY_OPTIONS = ["roadmap", "straight"] as const;
-type EntryMode = (typeof ENTRY_OPTIONS)[number];
+// Above this many pages a file is treated as a textbook: the student must say
+// which part to be questioned on. A whole textbook sampled evenly gives a thin,
+// scattered set; topic retrieval is what puts the right pages in front of the AI.
+const TOPIC_REQUIRED_PAGES = 100;
 
 // The presets, plus a Custom box for anything in between or at the edges.
 // MAX_GENERATED_QUESTIONS is imported rather than repeated: the practice screen,
@@ -67,16 +60,6 @@ const STRAIGHT_IN_TYPE_NOUN: Record<StraightInType, string> = {
 
 // The two long waits, named for the work that is actually happening. Each label
 // belongs to one awaited call, and the step only moves when that call returns.
-const ROADMAP_STAGES: readonly ProgressStage[] = [
-  { key: "reading", label: "Reading your material" },
-  {
-    key: "planning",
-    label: "Planning your topics",
-    note: "The long part. We read the whole file before ordering it into topics.",
-  },
-  { key: "saving", label: "Saving your roadmap" },
-];
-
 const STRAIGHT_IN_STAGES: readonly ProgressStage[] = [
   { key: "reading", label: "Reading across your files" },
   {
@@ -150,9 +133,9 @@ export function StudyBodyPage() {
   const [plans, setPlans] = useState<PlanRow[]>([]);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
   const [planTitle, setPlanTitle] = useState("");
-  const [courseOutline, setCourseOutline] = useState("");
-  const [scope, setScope] = useState<"whole" | "topic">("whole");
-  const [topicFocus, setTopicFocus] = useState("");
+  // A Last Minute master note handed over from that page. When present (and no
+  // topic is typed) the questions are written from the note itself.
+  const [handoffNote, setHandoffNote] = useState("");
   // A free-text steer for the generator: "ask me about the mechanisms, not the
   // definitions", "stick to chapter 4", "exam-style only".
   //
@@ -164,7 +147,6 @@ export function StudyBodyPage() {
   const [aiNote, setAiNote] = useState("");
   const [loading, setLoading] = useState(false);
   const [schemaMissing, setSchemaMissing] = useState(false);
-  const [entry, setEntry] = useState<EntryMode>("roadmap");
   const [straightCount, setStraightCount] = useState(20);
   // Whether the count is being typed rather than picked. Presentational only -
   // straightCount is the single source of truth either way, so the Start button
@@ -190,7 +172,6 @@ export function StudyBodyPage() {
   // Purely presentational folds. Neither changes what gets built.
   const [showAllDocs, setShowAllDocs] = useState(false);
   const [showAllPlans, setShowAllPlans] = useState(false);
-  const [showOutline, setShowOutline] = useState(false);
 
   const timer = useTimerChoice(straightCount);
   // The clock rides on the sets that keep an elapsed time — the same rule the
@@ -254,7 +235,9 @@ export function StudyBodyPage() {
       await Promise.all([
         db
           .from("documents")
-          .select("id, file_name, extracted_text, folder_id, folders(name)")
+          // No extracted_text: this list only needs names and sizes, and the
+          // full text of every file (textbooks included) made the page slow.
+          .select("id, file_name, page_count, folder_id, folders(name)")
           .eq("user_id", user.id)
           .order("created_at", { ascending: false }),
         db
@@ -288,9 +271,8 @@ export function StudyBodyPage() {
       const handoff = takeLastMinuteForCoach(user.id);
       if (handoff) {
         setPlanTitle(handoff.title || "Last Minute Master Note");
-        setCourseOutline(`Last Minute Master Note\n\n${handoff.note}`);
+        setHandoffNote(handoff.note || "");
         setSelectedDocIds(handoff.docIds ?? []);
-        setScope("whole");
         toast.success("Last Minute note loaded into Practice Questions");
       }
     }
@@ -318,6 +300,12 @@ export function StudyBodyPage() {
       toast.error("Pick at least one file to be questioned on.");
       return;
     }
+    if (needsTopic && !aiNote.trim()) {
+      toast.error(
+        `That is ${selectedPages} pages. Type the topic you want questions on, e.g. "brachial plexus".`,
+      );
+      return;
+    }
     // The timer stays optional, but "on with nothing usable set" is not a choice
     // we should silently resolve into an untimed set.
     const timerProblem = straightSupportsTimer ? timerChoiceBlocker(timer) : null;
@@ -332,8 +320,11 @@ export function StudyBodyPage() {
     setLoading(true);
     try {
       const chosen = docs.filter((doc) => selectedDocIds.includes(doc.id));
+      const focus = aiNote.trim();
       const title =
         planTitle.trim() ||
+        (focus && chosen.length === 1 ? `${focus} - ${chosen[0].file_name}` : "") ||
+        focus ||
         (chosen.length === 1
           ? chosen[0].file_name
           : `${chosen.length} files - ${STRAIGHT_IN_TYPE_NOUN[straightType]} set`);
@@ -348,12 +339,17 @@ export function StudyBodyPage() {
         difficulty: straightDifficulty,
         // Narrows retrieval to the matching chunks AND reaches the generator as
         // an instruction - see the student_focus note in createStraightInSession.
-        topicFocus: aiNote.trim() || undefined,
+        topicFocus: focus || undefined,
+        documentsOverride:
+          handoffNote && !focus
+            ? [{ id: "last-minute-note", file_name: title, folder: null, excerpt: handoffNote }]
+            : undefined,
         timerSeconds: straightSupportsTimer ? chosenTimerSeconds(timer) : 0,
         onStage: (stage) => setStageIndex(STRAIGHT_IN_STAGE_INDEX[stage]),
       });
       setSelectedDocIds([]);
       setPlanTitle("");
+      setHandoffNote("");
       setAiNote("");
       if (canOfferChallenge) {
         // Hold here instead of opening the questions. This is the only moment
@@ -378,115 +374,10 @@ export function StudyBodyPage() {
     }
   };
 
-  const createPlan = async () => {
-    if (!user || !profile) return;
-    if (schemaMissing) {
-      toast.error(
-        "Practice Questions tables are missing in Supabase. Apply the StudyBody migration first.",
-      );
-      return;
-    }
-    if (!selectedDocIds.length && !courseOutline.trim()) {
-      toast.error("Pick files or paste a course outline first.");
-      return;
-    }
-    const focus = topicFocus.trim();
-    const topicScoped = scope === "topic" && Boolean(focus);
-    if (scope === "topic" && !focus) {
-      toast.error("Type the topic you want to focus on, or switch to the whole PDF.");
-      return;
-    }
-
-    setStageIndex(0);
-    setStageError(null);
-    setBuiltSet(null);
-    setLoading(true);
-    try {
-      // Step 1 of the progress line: retrieval. For a single-topic roadmap we
-      // pull only the chunks that match the topic (same pinpoint extraction the
-      // chat uses), so the plan and every later question stays grounded on just
-      // that part of the file - with page refs.
-      const studyDocs = topicScoped
-        ? await loadStudyDocuments(selectedDocIds, focus)
-        : await loadStudyDocumentsSpanning(selectedDocIds, docs);
-      // Two different jobs, so two different instructions. A topic-scoped
-      // roadmap EXCLUDES everything else; a note only tilts the emphasis and
-      // must not quietly throw material away.
-      const note = aiNote.trim();
-      const scopedOutline = topicScoped
-        ? `Focus the roadmap ONLY on this topic from the uploaded material: "${focus}". Ignore unrelated chapters.${
-            courseOutline.trim() ? `\n\n${courseOutline}` : ""
-          }`
-        : note
-          ? `The student asked for this specifically: "${note}". Weight the roadmap towards it, but still cover the material.${
-              courseOutline.trim() ? `\n\n${courseOutline}` : ""
-            }`
-          : courseOutline;
-      // Step 2: the model call, and the reason this screen felt like dead air.
-      setStageIndex(1);
-      const generated = await generateStudyPlan({
-        profile,
-        planTitle: planTitle.trim() || focus || "New roadmap",
-        courseOutline: scopedOutline,
-        documents: studyDocs,
-      });
-
-      // Step 3: writing the plan and its topics down.
-      setStageIndex(2);
-      const { data: planData, error: planErr } = await db
-        .from("study_plans")
-        .insert({
-          user_id: user.id,
-          title: generated.title,
-          course_outline: generated.course_outline,
-          source_type: generated.source_type,
-          source_document_ids: selectedDocIds,
-          preference_snapshot: {
-            exam_format: profile.exam_format,
-            preferred_mode: profile.preferred_mode,
-            weak_areas: profile.weak_areas ?? [],
-          },
-        })
-        .select(
-          "id, title, course_outline, source_type, source_document_ids, status, created_at, updated_at",
-        )
-        .single();
-      if (planErr) throw planErr;
-      const plan = planData as PlanRow;
-
-      const topicRows = generated.topics.map((topic: StudyRoadmapTopic, index: number) => ({
-        user_id: user.id,
-        plan_id: plan.id,
-        title: topic.title,
-        summary: topic.summary ?? "",
-        objectives: topic.objectives ?? [],
-        source_refs: topic.source_refs ?? [],
-        position: index,
-        status: index === 0 ? "learning" : "not_started",
-      }));
-
-      if (topicRows.length) {
-        const { error: topicErr } = await db.from("study_topics").insert(topicRows);
-        if (topicErr) throw topicErr;
-      }
-
-      setPlans((current) => [plan, ...current]);
-      setPlanTitle("");
-      setCourseOutline("");
-      setSelectedDocIds([]);
-      setTopicFocus("");
-      setAiNote("");
-      setScope("whole");
-      toast.success("Roadmap created");
-      navigate({ to: "/app/practice", search: { plan: plan.id } });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Could not create roadmap";
-      setStageError(message);
-      toast.error(message);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const selectedPages = docs
+    .filter((doc) => selectedDocIds.includes(doc.id))
+    .reduce((sum, doc) => sum + (doc.page_count ?? 0), 0);
+  const needsTopic = selectedPages > TOPIC_REQUIRED_PAGES;
 
   const visibleDocs = showAllDocs ? docs : docs.slice(0, DOC_PREVIEW_COUNT);
   const visiblePlans = showAllPlans ? plans : plans.slice(0, PLAN_PREVIEW_COUNT);
@@ -497,7 +388,7 @@ export function StudyBodyPage() {
         <PageHeader
           eyebrow="Active recall"
           title="Practice Questions"
-          subtitle="Turn what you have read into what you remember. Build a roadmap or jump straight into questions."
+          subtitle="Turn what you have read into what you remember. Pick your material and get exam-style questions straight away."
           actions={
             <Link
               to="/app/library"
@@ -519,7 +410,7 @@ export function StudyBodyPage() {
               <span className="font-mono">
                 supabase/migrations/20260508000100_add_studybody.sql
               </span>{" "}
-              in Supabase, then refresh this page. Roadmap generation is paused so AI credits are
+              in Supabase, then refresh this page. Question generation is paused so AI credits are
               not wasted before the tables exist.
             </p>
           </div>
@@ -537,7 +428,7 @@ export function StudyBodyPage() {
                 Pick up where you left off
               </h2>
               <span className="text-xs text-muted-foreground tabular-nums">
-                {plans.length} {plans.length === 1 ? "roadmap" : "roadmaps"}
+                {plans.length} {plans.length === 1 ? "set" : "sets"}
               </span>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -657,222 +548,129 @@ export function StudyBodyPage() {
               )}
             </Step>
 
-            <Step n={2} label="Choose your approach">
-              <div className="grid grid-cols-2 gap-2">
-                {ENTRY_OPTIONS.map((option) => {
-                  const selected = entry === option;
-                  return (
-                    <button
-                      key={option}
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() => {
-                        setEntry(option);
-                        setStageError(null);
-                        setBuiltSet(null);
-                      }}
-                      className={`gd-study-mode flex flex-col items-start gap-2 rounded-xl border text-left transition-colors ${
-                        selected
-                          ? "border-pop/50 bg-pop/10"
-                          : "border-border hover:border-pop/30 hover:bg-foreground/[0.02]"
-                      }`}
-                    >
-                      {option === "roadmap" ? (
-                        <Route
-                          className={`h-4 w-4 ${selected ? "text-pop" : "text-muted-foreground"}`}
-                        />
-                      ) : (
-                        <Zap
-                          className={`h-4 w-4 ${selected ? "text-pop" : "text-muted-foreground"}`}
-                        />
-                      )}
-                      <span className="text-sm font-semibold">
-                        {option === "roadmap" ? "Follow a roadmap" : "Jump straight in"}
-                      </span>
-                      <span className="text-[11px] leading-snug text-muted-foreground">
-                        {option === "roadmap"
-                          ? "Learn topic by topic, with a plan to guide you."
-                          : "Get a question set from across your files."}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+            <Step
+              n={2}
+              label="What should the questions cover?"
+              hint={needsTopic ? `Required - ${selectedPages} pages selected` : "Optional"}
+            >
+              <input
+                value={aiNote}
+                onChange={(event) => setAiNote(event.target.value)}
+                placeholder={
+                  needsTopic
+                    ? "Type a topic or chapter, e.g. brachial plexus"
+                    : "A topic or chapter, or leave blank for the whole file"
+                }
+                aria-label="Topic the questions should cover"
+                aria-required={needsTopic}
+                className={`w-full rounded-xl border bg-background px-3 py-2.5 text-sm outline-none transition-colors focus:border-pop focus:ring-2 focus:ring-pop/20 ${
+                  needsTopic && !aiNote.trim() ? "border-pop/50" : "border-border"
+                }`}
+              />
+              {needsTopic && (
+                <p className="text-xs text-muted-foreground">
+                  This is over {TOPIC_REQUIRED_PAGES} pages, so G&D needs a topic to write sharp
+                  questions from the right pages.
+                </p>
+              )}
             </Step>
 
-            <Step n={3} label={entry === "roadmap" ? "Your roadmap" : "Your questions"}>
-              {entry === "roadmap" ? (
-                <div className="space-y-3">
-                  <input
-                    value={planTitle}
-                    onChange={(event) => setPlanTitle(event.target.value)}
-                    placeholder="Course or topic name"
-                    aria-label="Course or topic name"
-                    className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-none transition-colors focus:border-pop focus:ring-2 focus:ring-pop/20"
-                  />
-
-                  <Segmented
-                    options={SCOPE_OPTIONS}
-                    value={scope}
-                    onChange={setScope}
-                    getLabel={(option) => (option === "whole" ? "Whole file" : "One topic")}
-                    className="h-10"
-                  />
-                  {scope === "topic" ? (
-                    <input
-                      value={topicFocus}
-                      onChange={(event) => setTopicFocus(event.target.value)}
-                      placeholder="Which topic? e.g. the nephron"
-                      aria-label="Topic to focus on"
-                      className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-none transition-colors focus:border-pop focus:ring-2 focus:ring-pop/20"
-                    />
-                  ) : (
-                    <input
-                      value={aiNote}
-                      onChange={(event) => setAiNote(event.target.value)}
-                      placeholder="Anything G&D should focus on? (optional)"
-                      aria-label="Optional focus for your roadmap"
-                      className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-none transition-colors focus:border-pop focus:ring-2 focus:ring-pop/20"
-                    />
-                  )}
-
-                  {/* The outline box is a large empty textarea that most
-                      students leave empty, so it no longer occupies the form by
-                      default - it is one line until it is wanted. */}
-                  {showOutline ? (
-                    <textarea
-                      value={courseOutline}
-                      onChange={(event) => setCourseOutline(event.target.value)}
-                      placeholder="Paste your course outline"
-                      aria-label="Course outline"
-                      autoFocus
-                      className="min-h-28 w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-none transition-colors focus:border-pop focus:ring-2 focus:ring-pop/20"
-                    />
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setShowOutline(true)}
-                      className="text-xs font-medium text-pop"
-                    >
-                      {courseOutline.trim() ? "Edit course outline" : "Add a course outline"}
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {/* Four presets on one row, and Custom on a line of its own
+            <Step n={3} label="Your questions">
+              <div className="space-y-3">
+                {/* Four presets on one row, and Custom on a line of its own
                       underneath rather than as a fifth cell: at 360px a
                       five-column row leaves about sixty pixels per button,
                       which fits "40" and not "Custom". */}
-                  <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
-                    {STRAIGHT_IN_COUNTS.map((option) => (
-                      <button
-                        key={option}
-                        type="button"
-                        aria-pressed={!straightCustom && straightCount === option}
-                        onClick={() => {
-                          setStraightCustom(false);
-                          setStraightCount(option);
-                        }}
-                        className={`rounded-xl border px-2 py-2 text-sm font-medium tabular-nums transition-colors ${
-                          !straightCustom && straightCount === option
-                            ? "border-pop/50 bg-pop/10 text-pop"
-                            : "border-border hover:border-pop/30 hover:bg-foreground/[0.02]"
-                        }`}
-                      >
-                        {option}
-                      </button>
-                    ))}
-                  </div>
-
-                  {straightCustom ? (
-                    <input
-                      type="number"
-                      min={1}
-                      max={MAX_GENERATED_QUESTIONS}
-                      value={straightCount}
-                      autoFocus
-                      onChange={(event) =>
-                        setStraightCount(
-                          clampStraightCount(Number.parseInt(event.target.value, 10)),
-                        )
-                      }
-                      placeholder={`How many? (1-${MAX_GENERATED_QUESTIONS})`}
-                      aria-label={`Number of questions, 1 to ${MAX_GENERATED_QUESTIONS}`}
-                      className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-none transition-colors focus:border-pop focus:ring-2 focus:ring-pop/20"
-                    />
-                  ) : (
+                <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
+                  {STRAIGHT_IN_COUNTS.map((option) => (
                     <button
+                      key={option}
                       type="button"
-                      onClick={() => setStraightCustom(true)}
-                      className="text-xs font-medium text-pop"
+                      aria-pressed={!straightCustom && straightCount === option}
+                      onClick={() => {
+                        setStraightCustom(false);
+                        setStraightCount(option);
+                      }}
+                      className={`rounded-xl border px-2 py-2 text-sm font-medium tabular-nums transition-colors ${
+                        !straightCustom && straightCount === option
+                          ? "border-pop/50 bg-pop/10 text-pop"
+                          : "border-border hover:border-pop/30 hover:bg-foreground/[0.02]"
+                      }`}
                     >
-                      Custom amount
+                      {option}
                     </button>
-                  )}
+                  ))}
+                </div>
 
-                  {/* Style and difficulty side by side: two short rows read as
-                      one settings block rather than two more stacked sections. */}
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <Segmented
-                      options={STRAIGHT_IN_TYPES}
-                      value={straightType}
-                      onChange={setStraightType}
-                      getLabel={(option) => STRAIGHT_IN_TYPE_LABEL[option]}
-                      className="h-10"
-                    />
-                    <Segmented
-                      options={["medium", "hard"] as const}
-                      value={straightDifficulty}
-                      onChange={setStraightDifficulty}
-                      getLabel={difficultyLabel}
-                      className="h-10"
-                    />
-                  </div>
-
-                  <p className="text-xs text-muted-foreground">
-                    Recall tests precise facts and distinctions. Applied tests using them in
-                    scenarios. Both use challenging, closely matched options.
-                  </p>
-                  {straightSupportsTimer && <TimerPicker choice={timer} />}
-
+                {straightCustom ? (
                   <input
-                    value={aiNote}
-                    onChange={(event) => setAiNote(event.target.value)}
-                    placeholder="Anything G&D should focus on? (optional)"
-                    aria-label="Optional focus for your questions"
+                    type="number"
+                    min={1}
+                    max={MAX_GENERATED_QUESTIONS}
+                    value={straightCount}
+                    autoFocus
+                    onChange={(event) =>
+                      setStraightCount(clampStraightCount(Number.parseInt(event.target.value, 10)))
+                    }
+                    placeholder={`How many? (1-${MAX_GENERATED_QUESTIONS})`}
+                    aria-label={`Number of questions, 1 to ${MAX_GENERATED_QUESTIONS}`}
                     className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-none transition-colors focus:border-pop focus:ring-2 focus:ring-pop/20"
                   />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setStraightCustom(true)}
+                    className="text-xs font-medium text-pop"
+                  >
+                    Custom amount
+                  </button>
+                )}
+
+                {/* Style and difficulty side by side: two short rows read as
+                      one settings block rather than two more stacked sections. */}
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <Segmented
+                    options={STRAIGHT_IN_TYPES}
+                    value={straightType}
+                    onChange={setStraightType}
+                    getLabel={(option) => STRAIGHT_IN_TYPE_LABEL[option]}
+                    className="h-10"
+                  />
+                  <Segmented
+                    options={["medium", "hard"] as const}
+                    value={straightDifficulty}
+                    onChange={setStraightDifficulty}
+                    getLabel={difficultyLabel}
+                    className="h-10"
+                  />
                 </div>
-              )}
+
+                <p className="text-xs text-muted-foreground">
+                  Recall tests precise facts and distinctions. Applied tests using them in
+                  scenarios. Both use challenging, closely matched options.
+                </p>
+                {straightSupportsTimer && <TimerPicker choice={timer} />}
+              </div>
             </Step>
           </div>
 
           <button
-            onClick={entry === "roadmap" ? createPlan : startStraightIn}
+            onClick={startStraightIn}
             disabled={loading}
             className="btn-pop mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold disabled:cursor-not-allowed"
           >
             {/* No dots while the staged line is up: it is the one progress
                 indicator, and a spinner beside it would be a second, vaguer one
                 saying the same thing. The button just goes quiet. */}
-            {entry === "roadmap" ? (
-              <BrainCircuit className="h-4 w-4" />
-            ) : (
-              <Zap className="h-4 w-4" />
-            )}
+            <Zap className="h-4 w-4" />
             {loading
-              ? entry === "roadmap"
-                ? "Building roadmap"
-                : "Building your set"
-              : entry === "roadmap"
-                ? "Build roadmap"
-                : `Start ${straightCount} ${STRAIGHT_IN_TYPE_NOUN[straightType]} questions`}
+              ? "Writing your questions"
+              : `Start ${straightCount} ${STRAIGHT_IN_TYPE_NOUN[straightType]} questions`}
           </button>
           {(loading || stageError) && (
             <StageProgress
               className="mt-2"
-              stages={entry === "roadmap" ? ROADMAP_STAGES : STRAIGHT_IN_STAGES}
+              stages={STRAIGHT_IN_STAGES}
               currentIndex={stageIndex}
               error={loading ? null : stageError}
             />

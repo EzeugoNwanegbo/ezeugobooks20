@@ -347,7 +347,7 @@ export function PracticePage() {
     return (
       <div className="gd-content-page min-h-0 flex-1 overflow-y-auto px-3 py-10 sm:px-6 lg:px-8">
         <div className="mx-auto flex max-w-2xl flex-col items-start">
-          <p className="text-sm text-muted-foreground">No roadmap selected.</p>
+          <p className="text-sm text-muted-foreground">No question set selected.</p>
           <Link
             to="/app/studybody"
             className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-pop transition-colors hover:text-pop/80"
@@ -561,7 +561,7 @@ function ConfigView({ planId }: { planId: string }) {
     }
     const ids = plan.source_document_ids ?? [];
     if (!ids.length) {
-      toast.error("This roadmap has no source files to practice from.");
+      toast.error("This set has no source files to practice from.");
       return;
     }
     // Timer on but nothing usable typed: say so rather than quietly building an
@@ -720,8 +720,8 @@ function ConfigView({ planId }: { planId: string }) {
           </Link>
           <PageHeader
             eyebrow="PQ"
-            title={plan?.title || "Roadmap practice"}
-            subtitle={plan ? `${topics.length} topics - ${plan.source_type}` : "Loading roadmap…"}
+            title={plan?.title || "Practice"}
+            subtitle={plan ? `${topics.length} topics - ${plan.source_type}` : "Loading…"}
             actions={
               plan && topics.length > 0 ? (
                 <div className="flex items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-sm font-medium">
