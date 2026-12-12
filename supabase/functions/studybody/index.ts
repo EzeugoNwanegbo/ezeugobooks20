@@ -6,7 +6,13 @@ import {
   chargeAiCreditsFor,
   refundAiCredits,
 } from "../_shared/usage-limits.ts";
-import { balanceMcqs, questionDifficulty, validMcq } from "./question-quality.ts";
+import {
+  balanceMcqs,
+  leaksAnswer,
+  questionDifficulty,
+  sameQuestion,
+  validMcq,
+} from "./question-quality.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -143,6 +149,18 @@ THE ANSWER (what a full-mark response must contain):
 - The rubric must list the specific facts a marker looks for, including the one most students leave out.
 `;
 
+// WHAT to ask about, shared by both modes. Stored questions showed the real
+// failure: not stems that were too easy to read, but facts that were not worth
+// asking - founding years, acronym expansions, headcounts - and the same fact
+// asked twice in different words. A hard trap built on trivia is still trivia.
+const HIGH_YIELD_RULES = `
+WHAT TO ASK ABOUT (choose what an examiner would actually test):
+- Spend questions on mechanisms, causes, defining features, how to tell similar things apart, classifications, indications and contraindications, complications, management steps, and the reasons behind them.
+- Avoid trivia: dates, years, historical firsts, who founded what, acronym expansions, headcounts and statistics. Only ask one if the material is mostly made of them or marks that fact as important, and never more than one per batch.
+- One question per idea. Never ask the same fact twice in different words, and never ask it backwards (X given Y, then Y given X).
+- Spread the batch across the whole topic instead of clustering on the first excerpt.
+`;
+
 // Absolute, student-chosen difficulty. "hard" must be genuinely punishing while
 // staying 100% answerable from the excerpts - never reaching outside the files.
 //
@@ -180,9 +198,11 @@ function difficultyInstruction(level: DifficultyLevel, type: "mcq" | "essay"): s
 THE QUESTION (stem):
 - Do NOT ask what something is. Ask what FOLLOWS from it: give a concrete scenario, case, dataset or worked situation and ask for the consequence, the mechanism, the exception, the next step, or the best explanation.
 - Every question must require combining at least TWO separate facts from the excerpts. If a single sentence of the material answers it, it is too easy - rewrite it.
+- Make the student INFER before they answer: describe the findings, features or situation WITHOUT naming the condition, concept or mechanism being tested, so they must first work out what it is, then answer a second question about it (its cause, mechanism, complication, exception or next step). The name of the thing being tested never appears in the stem.
 - Mine the hard parts of the material: exceptions, conditions ("only when...", "unless..."), thresholds and limits, ordering and precedence, mechanisms, and any point the text itself flags as commonly confused.
+- Prefer "most likely", "best explanation" and "most appropriate next step" questions, where more than one option is partly right and only a specific fact from the excerpts makes one best.
 - Precise, unpadded wording. Never define a term in the stem that the answer depends on, and never hint at the answer.
-${type === "essay" ? HARD_ESSAY_RULES : HARD_OPTION_RULES}
+${HIGH_YIELD_RULES}${type === "essay" ? HARD_ESSAY_RULES : HARD_OPTION_RULES}
 ABSOLUTE GROUNDING RULE: despite the difficulty, every question, the correct answer, every distractor, and the explanation must remain fully verifiable from the provided excerpts ONLY. Do NOT pull in any fact, term, or scenario that is not in the files. Hard means deeper use of the material, never outside material.`;
   }
   return `QUESTION MODE: RECALL — challenging, precise retrieval of facts. Recall is NOT an easy mode. Test the distinctions, exceptions and details that a student who skimmed the material would confuse, without a scenario.
@@ -193,7 +213,7 @@ THE QUESTION (stem):
 - The difficulty comes from WHICH fact you choose, never from dressing it up. Mine the details students actually confuse: near-identical terms, exact numbers, thresholds and limits, the order of steps, what belongs in which category, what the stated exception is, and the single qualifier that flips the meaning.
 - One sentence where one sentence will do. No padding, no narrative, and never define in the stem the term the answer turns on.
 - ONE fact may be enough to answer, but it must be a PRECISE fact. If a student could arrive at it from general knowledge, from common sense, or from the shape of the words, it is too easy - choose a sharper fact.
-${type === "essay" ? MEDIUM_ESSAY_RULES : MEDIUM_OPTION_RULES}
+${HIGH_YIELD_RULES}${type === "essay" ? MEDIUM_ESSAY_RULES : MEDIUM_OPTION_RULES}
 ABSOLUTE GROUNDING RULE: every question, the correct answer, every distractor and the explanation must remain fully verifiable from the provided excerpts ONLY. Do NOT pull in any fact, term or example that is not in the files.`;
 }
 
@@ -974,6 +994,9 @@ async function generateOneType(
   const difficulty: DifficultyLevel = questionDifficulty(body.difficulty, body.difficultyHint);
   const collected: Record<string, unknown>[] = [];
   const seen = new Set<string>();
+  // Seeded with what the student was already asked, so a reworded repeat of an
+  // earlier test is caught too, not only repeats inside this request.
+  const accepted: Record<string, unknown>[] = seedExclude.map((prompt) => ({ prompt }));
   // Correct positions are balanced across the final accepted set, not batches.
   const exclude = [...seedExclude];
 
@@ -998,9 +1021,14 @@ async function generateOneType(
       if (collected.length >= target) break;
       if (!question || typeof question !== "object" || Array.isArray(question)) continue;
       if (type === "mcq" && !validMcq(question)) continue;
+      // A stem that hands over the answer's own words is not a question.
+      if (type === "mcq" && leaksAnswer(question)) continue;
       const k = key(question);
       if (k && seen.has(k)) continue; // a duplicate across parallel batches
+      // Same fact reworded: the exact-match key above misses these.
+      if (accepted.some((earlier) => sameQuestion(earlier, question))) continue;
       if (k) seen.add(k);
+      accepted.push(question);
       // `type` and `difficulty` are stamped HERE rather than asked for. Both
       // are constants for the whole batch — the caller named them — so making
       // the model write them on every question was output tokens spent to be

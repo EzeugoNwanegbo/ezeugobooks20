@@ -60,6 +60,75 @@ export function validMcq(question: Record<string, unknown>): boolean {
   return true;
 }
 
+// Words too common to say anything about whether two texts share an idea.
+const STOP_WORDS = new Set(
+  "about above after again against also among because been before being below between both cannot could does doing down during each from further have having here into itself just more most much must only other over same should some such than that their them then there these they this those through under until very what when where which while whom whose will with would your following according material described states stated most likely best".split(
+    " ",
+  ),
+);
+
+function contentWords(text: unknown): string[] {
+  if (typeof text !== "string") return [];
+  return text
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 4 && !STOP_WORDS.has(w));
+}
+
+/**
+ * True when the stem gives the answer away: two or more distinctive words of
+ * the correct option appear in the stem and in NONE of the distractors, so a
+ * student can pick it by matching words without knowing anything.
+ */
+export function leaksAnswer(question: Record<string, unknown>): boolean {
+  const options = question.options as Option[] | undefined;
+  if (!Array.isArray(options)) return false;
+  const correct = options.find((o) => o.id === question.correct_answer);
+  if (!correct) return false;
+  const stem = new Set(contentWords(question.prompt));
+  const elsewhere = new Set(
+    options.filter((o) => o !== correct).flatMap((o) => contentWords(o.text)),
+  );
+  const giveaways = new Set(
+    contentWords(correct.text).filter((w) => stem.has(w) && !elsewhere.has(w)),
+  );
+  return giveaways.size >= 2;
+}
+
+function overlap(a: string[], b: string[]): number {
+  const x = new Set(a),
+    y = new Set(b);
+  if (x.size < 4 || y.size < 4) return 0;
+  let shared = 0;
+  for (const w of x) if (y.has(w)) shared++;
+  return shared / (x.size + y.size - shared);
+}
+
+function answerText(question: Record<string, unknown>): string {
+  const options = question.options as Option[] | undefined;
+  const text = Array.isArray(options)
+    ? options.find((o) => o.id === question.correct_answer)?.text
+    : question.correct_answer;
+  return typeof text === "string"
+    ? text
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, " ")
+        .trim()
+    : "";
+}
+
+/**
+ * True when two questions test the same fact in different words: their stems
+ * share most of their meaningful words, or they share a good part of them AND
+ * have the same correct answer.
+ */
+export function sameQuestion(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  const similarity = overlap(contentWords(a.prompt), contentWords(b.prompt));
+  if (similarity >= 0.65) return true;
+  const answer = answerText(a);
+  return similarity >= 0.5 && answer !== "" && answer === answerText(b);
+}
+
 function shuffle<T>(items: T[], random: () => number): T[] {
   const copy = [...items];
   for (let i = copy.length - 1; i > 0; i--) {
