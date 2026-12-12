@@ -1,4 +1,3 @@
-import { ChatStarters } from "@/components/chat-starters";
 import { keepVerifiedQuotes, mergeSourceLines } from "@/lib/answer-citations";
 import { conversationTitle } from "@/lib/conversation-title";
 import { AnswerSources, FromYourFiles, PageChip } from "@/components/answer-sources";
@@ -3101,26 +3100,6 @@ export function ChatPage() {
                   )}
                 </div>
               </form>
-              {emptyChat && (
-                <ChatStarters
-                  hasFiles={docs.length > 0}
-                  userId={user?.id}
-                  onPrepare={(question, useFiles) => {
-                    if (useFiles) applySourceMode("My files only");
-                    setInput(question);
-                    window.requestAnimationFrame(() => {
-                      const field = textareaRef.current;
-                      if (!field) return;
-                      field.focus();
-                      const start = question.indexOf("[");
-                      const end = question.indexOf("]", start);
-                      if (start >= 0 && end > start) field.setSelectionRange(start, end + 1);
-                      field.style.height = "auto";
-                      field.style.height = Math.min(field.scrollHeight, 200) + "px";
-                    });
-                  }}
-                />
-              )}
               <p className="gd-chat-verification mt-1.5 hidden text-center text-[11px] text-muted-foreground sm:block">
                 G&D can be wrong. Always verify important work with your teacher, lecturer, or
                 source material.
