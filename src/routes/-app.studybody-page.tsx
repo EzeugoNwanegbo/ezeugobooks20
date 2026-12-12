@@ -16,6 +16,7 @@ import "@/study-pages.css";
 import {
   createStraightInSession,
   db,
+  straightInSplit,
   folderName,
   loadPreferredStraightInType,
   MAX_GENERATED_QUESTIONS,
@@ -155,6 +156,9 @@ export function StudyBodyPage() {
   // "mixed" is what this flow has always built, so it stays the fallback. It is
   // replaced below by the student's own last-used style when we know one.
   const [straightType, setStraightType] = useState<StraightInType>("mixed");
+  // Mixed sets: how many of the questions are written cards. Null = the default
+  // split for the chosen size, until the student types their own number.
+  const [straightEssay, setStraightEssay] = useState<number | null>(null);
   const [straightDifficulty, setStraightDifficulty] = useState<"medium" | "hard">("medium");
   // Which real step the build is on, and the failure that stopped it.
   const [stageIndex, setStageIndex] = useState(0);
@@ -345,6 +349,7 @@ export function StudyBodyPage() {
             ? [{ id: "last-minute-note", file_name: title, folder: null, excerpt: handoffNote }]
             : undefined,
         timerSeconds: straightSupportsTimer ? chosenTimerSeconds(timer) : 0,
+        essayCount: straightType === "mixed" ? mixedEssay : undefined,
         onStage: (stage) => setStageIndex(STRAIGHT_IN_STAGE_INDEX[stage]),
       });
       setSelectedDocIds([]);
@@ -378,6 +383,7 @@ export function StudyBodyPage() {
     .filter((doc) => selectedDocIds.includes(doc.id))
     .reduce((sum, doc) => sum + (doc.page_count ?? 0), 0);
   const needsTopic = selectedPages > TOPIC_REQUIRED_PAGES;
+  const mixedEssay = Math.min(straightEssay ?? straightInSplit(straightCount).essay, straightCount);
 
   const visibleDocs = showAllDocs ? docs : docs.slice(0, DOC_PREVIEW_COUNT);
   const visiblePlans = showAllPlans ? plans : plans.slice(0, PLAN_PREVIEW_COUNT);
@@ -649,6 +655,30 @@ export function StudyBodyPage() {
                   Recall tests precise facts and distinctions. Applied tests using them in
                   scenarios. Both use challenging, closely matched options.
                 </p>
+                {straightType === "mixed" && (
+                  <label className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2 text-sm">
+                    <span>
+                      Written cards
+                      <span className="block text-[11px] text-muted-foreground">
+                        {straightCount - mixedEssay} MCQ + {mixedEssay} written
+                      </span>
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={straightCount}
+                      value={mixedEssay}
+                      onChange={(event) => {
+                        const value = Number.parseInt(event.target.value, 10);
+                        setStraightEssay(
+                          Number.isFinite(value) ? Math.min(Math.max(value, 0), straightCount) : 0,
+                        );
+                      }}
+                      aria-label="Number of written cards in the set"
+                      className="w-20 rounded-lg border border-input bg-background px-2 py-1.5 text-right text-sm tabular-nums outline-none focus:border-pop/50 focus:ring-2 focus:ring-pop/40"
+                    />
+                  </label>
+                )}
                 {straightSupportsTimer && <TimerPicker choice={timer} />}
               </div>
             </Step>

@@ -324,6 +324,7 @@ export async function createStraightInSession({
   onStage,
   onGenerationProgress,
   documentsOverride,
+  essayCount,
 }: {
   userId: string;
   profile: Profile;
@@ -385,6 +386,8 @@ export async function createStraightInSession({
    * Omitted: retrieval as before.
    */
   documentsOverride?: StudyDocument[];
+  /** Mixed sets only: how many of the questions are written. Omitted = the default split. */
+  essayCount?: number;
 }): Promise<{ planId: string; sessionId: string }> {
   onStage?.("reading");
   const focus = topicFocus?.trim();
@@ -400,7 +403,12 @@ export async function createStraightInSession({
   const requested = Math.max(1, Math.round(count));
   const split =
     questionType === "mixed"
-      ? straightInSplit(requested)
+      ? essayCount != null
+        ? (() => {
+            const essay = Math.min(Math.max(Math.round(essayCount), 0), requested);
+            return { mcq: requested - essay, essay };
+          })()
+        : straightInSplit(requested)
       : questionType === "essay"
         ? { mcq: 0, essay: requested }
         : { mcq: requested, essay: 0 };

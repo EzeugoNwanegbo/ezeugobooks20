@@ -4,7 +4,8 @@ const assert = require("node:assert/strict"),
   vm = require("node:vm"),
   ts = require("typescript");
 let calls = 0,
-  lastPrompt = "";
+  lastPrompt = "",
+  scenario = null;
 // Distinct stems: near-identical ones are now dropped as reworded repeats.
 const STEMS = [
   "Which change increases cardiac output during exercise?",
@@ -47,6 +48,7 @@ const ctx = vm.createContext({
   fetchAiWithLimits: async (url, init) => {
     calls++;
     lastPrompt = JSON.parse(init.body).messages[1].content;
+    if (scenario) return scenario(JSON.parse(init.body));
     const bad = good(99);
     bad.options[0].text =
       "An extremely elaborate long answer that identifies every detail and also explains the entire mechanism while the others are short";
@@ -120,6 +122,48 @@ const { generateOneType } = load(
   console.log(
     "PASS: real generation pipeline rejects malformed/long options, caps accepted count and returns balanced canonical keys.",
   );
+
+  // Material runs out after two questions: the rest must come from general
+  // knowledge, labelled as beyond the notes, with no repeats.
+  calls = 0;
+  let beyondCalls = 0;
+  const reply = (questions) =>
+    Response.json({
+      choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ questions }) } }],
+    });
+  scenario = (body) => {
+    const system = body.messages[0].content;
+    if (system.includes("fully used")) {
+      beyondCalls++;
+      const user = body.messages[1].content;
+      assert.ok(!user.includes("ABSOLUTE GROUNDING RULE"));
+      const part = Number(/PARALLEL BATCH (\d+)/.exec(user)?.[1] ?? 1);
+      return reply(
+        [2, 3, 4].map((i) => ({ ...good(i + part * 3), source_refs: [] })).slice(0, 3),
+      );
+    }
+    // Grounded calls only ever know the same two questions.
+    return reply([good(0), good(1)]);
+  };
+  const extended = await generateOneType(
+    {
+      profile: {},
+      difficulty: "recall",
+      documents: [{ file_name: "Physiology.pdf", excerpt: "[Page 5] Cardiac output." }],
+      topic: { title: "Cardiac output" },
+    },
+    "fixture-key",
+    undefined,
+    "mcq",
+    5,
+    [],
+  );
+  assert.equal(extended.length, 5);
+  assert.ok(beyondCalls >= 1);
+  const beyond = extended.filter((q) => q.source_refs[0]?.file?.startsWith("Beyond your notes"));
+  assert.equal(beyond.length, 3);
+  assert.equal(new Set(extended.map((q) => q.prompt)).size, 5);
+  console.log("PASS: once the material is used up, the set is finished from labelled general knowledge.");
 })().catch((e) => {
   console.error(e);
   process.exitCode = 1;

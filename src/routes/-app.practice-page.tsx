@@ -107,6 +107,24 @@ function gradePoints(grade: Grade | undefined): number {
   return grade.is_correct ? 1 : 0;
 }
 
+// Written questions are self-marked cards: no typing, the student reveals the
+// model answer and says whether they had it. The mark is kept in `answers` (so
+// drafts, resume and progress work unchanged) as one of these two values.
+const SELF_GOT = "__self:got_it";
+const SELF_MISSED = "__self:missed";
+
+function selfMarkGrade(answer: string | undefined): Grade | null {
+  if (answer === SELF_GOT) return { is_correct: true, score: 1, feedback: "" };
+  if (answer === SELF_MISSED) return { is_correct: false, score: 0, feedback: "" };
+  return null;
+}
+
+function storedAnswer(answer: string | undefined): string {
+  if (answer === SELF_GOT) return "Self-marked: got it";
+  if (answer === SELF_MISSED) return "Self-marked: missed it";
+  return answer ?? "";
+}
+
 function optionLabel(question: QuestionRow, optionId: string | undefined): string {
   if (!optionId) return "-";
   const match = (question.options ?? []).find((option) => option.id === optionId);
@@ -177,6 +195,18 @@ function AnswerFeedback({
           {correctText}
         </span>
       </p>
+      {question.question_type === "essay" && (question.rubric ?? []).length > 0 ? (
+        <div className="text-muted-foreground">
+          <span className="font-semibold text-foreground">Marking points:</span>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            {(question.rubric ?? []).map((point, index) => (
+              <li key={index} className="break-words">
+                {String(point)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {question.explanation ? (
         <p className="break-words text-muted-foreground">
           <span className="font-semibold text-foreground">Explanation: </span>
@@ -1156,7 +1186,12 @@ function SessionView({
   const [fcResult, setFcResult] = useState<number | null>(null);
 
   const isFlashcards = session?.question_type === "flashcard";
-  const usesModes = session?.question_type === "mcq" || session?.question_type === "mixed";
+  // Written-only sets now use this screen too: written questions are
+  // self-marked cards, so they no longer need the old AI-review page.
+  const usesModes =
+    session?.question_type === "mcq" ||
+    session?.question_type === "mixed" ||
+    session?.question_type === "essay";
   // Null for every set created without the timer, which is every set that
   // existed before this feature and every set where the student left it off.
   const challenge: TimedChallenge | null = readTimedChallenge(session?.feedback);
@@ -1626,39 +1661,12 @@ function SessionView({
         map[question.id] = gradeMcq(question, answers[question.id]);
       }
     }
-    const essays = questions.filter((question) => question.question_type === "essay");
-    let review: StudyReview | null = null;
-    if (essays.length && profile) {
-      review = await reviewStudyAnswers({
-        profile,
-        mode:
-          (profile.preferred_mode as "Simplified" | "Detailed" | "Storytelling") || "Simplified",
-        questions: essays.map((question) => ({
-          id: question.id,
-          type: question.question_type,
-          prompt: question.prompt,
-          options: question.options ?? [],
-          correct_answer: question.correct_answer,
-          explanation: question.explanation,
-          rubric: question.rubric ?? [],
-          source_refs: question.source_refs ?? [],
-        })),
-        answers,
-      });
-      const gradingAnswers = review.grading.answers ?? [];
-      essays.forEach((question, index) => {
-        const grade =
-          gradingAnswers.find((item) => item.question_id === question.id) ??
-          gradingAnswers[index] ??
-          {};
-        map[question.id] = {
-          is_correct: grade.is_correct ?? null,
-          score: typeof grade.score === "number" ? grade.score : null,
-          feedback: grade.feedback ?? "",
-          missing_points: grade.missing_points ?? [],
-        };
-      });
+    // Written questions are self-marked: no AI review, no credits spent.
+    for (const question of questions) {
+      if (question.question_type !== "essay") continue;
+      map[question.id] = selfMarkGrade(answers[question.id]) ?? { is_correct: false, score: 0 };
     }
+    const review: StudyReview | null = null;
     return { map, review };
   };
 
@@ -1680,7 +1688,7 @@ function SessionView({
           user_id: user.id,
           question_id: question.id,
           session_id: session.id,
-          answer: answers[question.id] ?? "",
+          answer: storedAnswer(answers[question.id]),
           is_correct: grade.is_correct,
           score: grade.score,
           feedback: grade.feedback ?? "",
@@ -1791,9 +1799,13 @@ function SessionView({
 
   const submitExam = async () => {
     if (!user || !session || reviewLoading) return;
-    const missing = questions.filter((question) => !answers[question.id]?.trim());
+    const missing = questions.filter((question) =>
+      question.question_type === "essay"
+        ? !selfMarkGrade(answers[question.id])
+        : !answers[question.id]?.trim(),
+    );
     if (missing.length) {
-      toast.error("Answer every question before submitting.");
+      toast.error("Answer every question, and mark every written card, before submitting.");
       return;
     }
     setReviewLoading(true);
@@ -1881,7 +1893,7 @@ function SessionView({
     .every((question) => grades[question.id]);
   const allEssaysWritten = questions
     .filter((question) => question.question_type === "essay")
-    .every((question) => (answers[question.id] ?? "").trim());
+    .every((question) => selfMarkGrade(answers[question.id]));
   const learningReady = allMcqGraded && allEssaysWritten;
   // Presentational-only: how far through the set the student has progressed,
   // for the header progress bar. Not used by any submit/scoring logic.
@@ -2103,13 +2115,15 @@ function SessionView({
                                   {correct ? "Correct" : "Incorrect"}
                                 </span>
                               </div>
-                              <p className="whitespace-pre-line text-sm font-medium break-words">{question.prompt}</p>
+                              <p className="whitespace-pre-line text-sm font-medium break-words">
+                                {question.prompt}
+                              </p>
                               <p className="mt-2 flex items-start gap-1.5 text-sm break-words">
                                 <span className="min-w-0">
                                   <span className="font-semibold">Your answer: </span>
                                   {question.question_type === "mcq"
                                     ? optionLabel(question, answers[question.id])
-                                    : answers[question.id] || "-"}
+                                    : storedAnswer(answers[question.id]) || "-"}
                                 </span>
                               </p>
                               <AnswerFeedback
@@ -2138,19 +2152,22 @@ function SessionView({
                       const isMcq = question.question_type === "mcq";
                       const locked =
                         mode === "learning" && isMcq && (!!grade || !!gradingIds[question.id]);
-                      const showFeedback =
-                        mode === "learning" &&
-                        (isMcq ? !!grade : !!revealedEssays[question.id] || !!grade);
+                      const showFeedback = isMcq
+                        ? mode === "learning" && !!grade
+                        : !!revealedEssays[question.id] || !!selfMarkGrade(answers[question.id]);
+                      const selfMark = selfMarkGrade(answers[question.id]);
                       return (
                         <div
                           key={question.id}
                           className="rounded-2xl border border-border bg-background/40 p-3 sm:p-4"
                         >
                           <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                            {question.question_type} · {difficultyLabel(question.difficulty)} ·{" "}
+                            {isMcq ? "mcq" : "written"} · {difficultyLabel(question.difficulty)} ·{" "}
                             {index + 1}
                           </div>
-                          <p className="whitespace-pre-line text-sm font-medium break-words">{question.prompt}</p>
+                          <p className="whitespace-pre-line text-sm font-medium break-words">
+                            {question.prompt}
+                          </p>
                           <SourceOrWarn question={question} sourcesStripped={!!challengeId} />
                           {isMcq ? (
                             <div className="mt-3 space-y-2">
@@ -2199,42 +2216,69 @@ function SessionView({
                               })}
                             </div>
                           ) : (
-                            <>
-                              <textarea
-                                value={answers[question.id] ?? ""}
-                                disabled={completed}
-                                onChange={(event) =>
-                                  setAnswers((current) => ({
+                            !showFeedback && (
+                              <button
+                                onClick={() =>
+                                  setRevealedEssays((current) => ({
                                     ...current,
-                                    [question.id]: event.target.value,
+                                    [question.id]: true,
                                   }))
                                 }
-                                placeholder="Write your answer"
-                                className="mt-3 min-h-28 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm outline-none transition-colors focus:border-pop/50 focus:ring-2 focus:ring-pop/40 disabled:opacity-70"
-                              />
-                              {mode === "learning" && !grade && (
-                                <button
-                                  onClick={() =>
-                                    setRevealedEssays((current) => ({
-                                      ...current,
-                                      [question.id]: !current[question.id],
-                                    }))
-                                  }
-                                  className="mt-2 text-xs font-semibold text-pop transition-colors hover:text-pop/80"
-                                >
-                                  {revealedEssays[question.id]
-                                    ? "Hide model answer"
-                                    : "Reveal model answer"}
-                                </button>
-                              )}
-                            </>
+                                className="mt-3 w-full rounded-xl border border-dashed border-pop/40 bg-pop/[0.05] px-3 py-3 text-sm font-semibold text-pop transition-colors hover:bg-pop/10"
+                              >
+                                Think of your answer, then show it
+                              </button>
+                            )
                           )}
                           {showFeedback && (
                             <AnswerFeedback
                               question={question}
-                              grade={grade}
+                              grade={isMcq ? grade : undefined}
                               sourcesStripped={!!challengeId}
                             />
+                          )}
+                          {!isMcq && showFeedback && (
+                            <div className="mt-3 grid grid-cols-2 gap-2">
+                              {[
+                                { value: SELF_GOT, label: "I got it", good: true },
+                                { value: SELF_MISSED, label: "I missed it", good: false },
+                              ].map((choice) => {
+                                const chosen = answers[question.id] === choice.value;
+                                return (
+                                  <button
+                                    key={choice.value}
+                                    disabled={completed}
+                                    aria-pressed={chosen}
+                                    onClick={() => {
+                                      setAnswers((current) => ({
+                                        ...current,
+                                        [question.id]: choice.value,
+                                      }));
+                                      setGrades((current) => ({
+                                        ...current,
+                                        [question.id]: selfMarkGrade(choice.value)!,
+                                      }));
+                                    }}
+                                    className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-sm font-semibold transition-colors disabled:cursor-default ${
+                                      chosen
+                                        ? choice.good
+                                          ? "border-leaf/50 bg-leaf/10 text-leaf"
+                                          : "border-destructive/60 bg-destructive/10 text-destructive"
+                                        : selfMark
+                                          ? "border-border opacity-60"
+                                          : "border-border hover:border-pop/30 hover:bg-foreground/[0.02]"
+                                    }`}
+                                  >
+                                    {choice.good ? (
+                                      <CheckCircle2 className="h-4 w-4" />
+                                    ) : (
+                                      <XCircle className="h-4 w-4" />
+                                    )}
+                                    {choice.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
                           )}
                         </div>
                       );
@@ -2289,7 +2333,9 @@ function SessionView({
                       {question.question_type} - {difficultyLabel(question.difficulty)} -{" "}
                       {index + 1}
                     </div>
-                    <p className="whitespace-pre-line text-sm font-medium break-words">{question.prompt}</p>
+                    <p className="whitespace-pre-line text-sm font-medium break-words">
+                      {question.prompt}
+                    </p>
                     {/* Same line as every other question list, rather than a
                         second copy of it that could drift. */}
                     <SourceOrWarn question={question} sourcesStripped={!!challengeId} />

@@ -153,7 +153,14 @@ const MEDIUM_OPTION_RULES = `${EXAM_OPTION_RULES}${EXAM_SELF_CHECK}6. Does the s
 // The written-answer half. An essay has no distractors to confuse, so hard here
 // means the ANSWER has to be built rather than recalled: several parts, in a
 // defensible order, with the reasoning shown.
-const HARD_ESSAY_RULES = `
+// Written questions are self-marked cards (no typing): the student reads the
+// question, recalls, reveals, and marks themselves. So the model answer must be
+// something they can check against at a glance.
+const CARD_ANSWER_RULE = `
+- "correct_answer" is the model answer as it would appear on the back of a revision card: the key points in 2 to 6 short lines, each line one point, no padding. "rubric" lists the same points as the marker's checklist.
+`;
+
+const HARD_ESSAY_RULES = `${CARD_ANSWER_RULE}
 THE ANSWER (what a full-mark response must contain):
 - The ideal answer must have SEVERAL distinct parts drawn from different excerpts. A question a strong student can finish in one sentence is not hard.
 - Demand reasoning, not a list: make them justify, compare, rank, explain a mechanism, or resolve an apparent contradiction in the material.
@@ -164,7 +171,7 @@ THE ANSWER (what a full-mark response must contain):
 // MEDIUM's written-answer half. An essay has no distractors, so the level has to
 // come from the ANSWER being specific: named terms, real numbers, the right
 // order. A fluent paragraph that names nothing must not score.
-const MEDIUM_ESSAY_RULES = `
+const MEDIUM_ESSAY_RULES = `${CARD_ANSWER_RULE}
 THE ANSWER (what a full-mark response must contain):
 - Ask them to STATE and DISTINGUISH: define precisely, list in the correct order, classify, name the exceptions, or set out the steps of a mechanism.
 - The ideal answer names SEVERAL specific things from the excerpts - terms, numbers, stages, conditions. A vague but well-written paragraph must NOT earn full marks.
@@ -892,6 +899,23 @@ Hard rules:
 - Never repeat or lightly reword a question listed under "Already asked".
 Return strict JSON only.`;
 
+// Used only after the student's material has run out of new questions (the
+// grounded top-up came back with nothing new). The owner's rule: rather than
+// repeating ideas, continue from standard textbook knowledge on the SAME
+// subject, and make it very difficult. Each one is labelled as beyond the
+// student's notes by its source line (BEYOND_SOURCE), so nobody mistakes it for
+// something their file says.
+const BEYOND_SYSTEM = `You are StudyBody's question generator. The student's uploaded material has been fully used: every question it supports has already been asked. Write further questions on the SAME subject and topic from established, standard textbook knowledge.
+Hard rules:
+- Stay on the subject and topic of the excerpts and the "Already asked" list. Go deeper, or to closely related content an examiner would set alongside it - never drift to another subject.
+- Make them VERY difficult: the detail a top student knows and an average one confuses. Apply the difficulty and exam-format rules you are given at their hardest.
+- Only use facts that are settled and found in standard textbooks for this subject. If you are not certain of a fact, do not ask about it. No controversial, recent or region-specific claims.
+- "source_refs" must be an empty list.
+- Never repeat or lightly reword a question listed under "Already asked".
+Return strict JSON only.`;
+
+const BEYOND_SOURCE = [{ file: "Beyond your notes - standard textbook knowledge" }];
+
 function hasSourceRef(item: unknown): boolean {
   const refs = (item as { source_refs?: unknown } | null)?.source_refs;
   return Array.isArray(refs) && refs.length > 0;
@@ -908,7 +932,14 @@ function questionUserPrompt(
   // excerpts; otherwise they all reach for the same high-yield facts and the
   // duplicates are thrown away.
   share?: { index: number; of: number },
+  // True when writing past the end of the material (see BEYOND_SYSTEM): the
+  // excerpts then only show the subject and level, so the excerpt-only rule is
+  // taken out of the level instructions rather than contradicted.
+  beyond = false,
 ): string {
+  const levelRules = beyond
+    ? difficultyInstruction(difficulty, type).replace(/ABSOLUTE GROUNDING RULE:[^\n]*/g, "")
+    : difficultyInstruction(difficulty, type);
   const shareLine =
     share && share.of > 1
       ? `\nPARALLEL BATCH ${share.index + 1} OF ${share.of}: other batches are being written at the same time from the same excerpts. Split the excerpts, in order, into ${share.of} equal parts and take your questions mainly from part ${share.index + 1}, so the batches cover different material and never repeat each other.\n`
@@ -921,12 +952,12 @@ ${JSON.stringify(body.topic || {}, null, 2)}
 Question type requested: ${type} (ALL questions in this batch must be "${type}")
 Number of questions: ${count}
 ${shareLine}
-${difficultyInstruction(difficulty, type)}
+${levelRules}
 
 Already asked (do NOT repeat or paraphrase these):
 ${exclude.length ? exclude.map((p, i) => `${i + 1}. ${p}`).join("\n") : "(none yet)"}
 
-Uploaded textbook excerpts (the ONLY allowed source):
+${beyond ? "The student's material, already fully used (it shows the subject and level - do NOT re-ask it):" : "Uploaded textbook excerpts (the ONLY allowed source):"}
 ${documentContext(body.documents)}
 
 Return JSON:
@@ -1160,6 +1191,7 @@ async function generateOneType(
   // Top up sequentially if duplicates or a failed batch left us short. This is
   // the old behaviour, now the exception rather than the rule, and it CAN see
   // everything collected so far - so it is the reliable way to close a gap.
+  let exhausted = false;
   for (let batch = 0; batch < maxBatches && collected.length < target; batch += 1) {
     const need = Math.min(batchSize, target - collected.length);
     const result = await callGenerationJson(
@@ -1171,10 +1203,52 @@ async function generateOneType(
     const raw = Array.isArray(result.questions)
       ? (result.questions as Record<string, unknown>[])
       : [];
-    if (raw.length === 0) break; // material exhausted, or the call failed
-    const added = absorb(raw);
-    if (added.length === 0) break; // only repeats coming back now
+    const added = raw.length ? absorb(raw) : [];
+    if (added.length === 0) {
+      exhausted = true; // material used up, or only repeats coming back
+      break;
+    }
     onBatch?.(added);
+  }
+
+  // Material used up but the student asked for more: finish the set from
+  // standard textbook knowledge on the same subject, very hard, instead of
+  // re-asking what the notes already covered. In parallel, each batch told its
+  // share, for the same reason as the first round.
+  if (exhausted && collected.length < target) {
+    const shortfall = target - collected.length;
+    const beyondRounds = Math.ceil(shortfall / batchSize);
+    console.log(`studybody: material exhausted; ${shortfall} ${type} from general knowledge`);
+    await Promise.all(
+      Array.from({ length: beyondRounds }, (_, i) =>
+        callGenerationJson(
+          deepSeekKey,
+          openAiKey,
+          BEYOND_SYSTEM,
+          questionUserPrompt(
+            body,
+            type,
+            Math.min(batchSize, shortfall - i * batchSize),
+            exclude,
+            difficulty,
+            { index: i, of: beyondRounds },
+            true,
+          ),
+        )
+          .then((r) => {
+            const raw = Array.isArray(r.questions)
+              ? (r.questions as Record<string, unknown>[])
+                  .filter((q) => q && typeof q === "object")
+                  .map((q) => ({ ...q, source_refs: BEYOND_SOURCE }))
+              : [];
+            const added = absorb(raw);
+            if (added.length) onBatch?.(added);
+          })
+          .catch((err) =>
+            console.error(`studybody: beyond batch ${i + 1} failed: ${err?.message ?? err}`),
+          ),
+      ),
+    );
   }
 
   // Batch frames carry progress; both clients use the final canonical list.
