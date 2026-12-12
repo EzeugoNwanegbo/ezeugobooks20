@@ -651,7 +651,9 @@ async function callOpenAIJson(
   userPrompt: string,
   timeoutMs: number,
 ): Promise<Record<string, unknown>> {
-  const model = Deno.env.get("OPENAI_FALLBACK_MODEL") || "gpt-5-nano";
+  // gpt-5-nano was retired by OpenAI (404 model_not_found, 2026-12-12) and every
+  // batch then fell through to DeepSeek. Luna is the model chat already uses.
+  const model = Deno.env.get("OPENAI_FALLBACK_MODEL") || "gpt-5.6-luna";
   const response = await fetchWithTimeout(
     "https://api.openai.com/v1/chat/completions",
     {
@@ -665,7 +667,8 @@ async function callOpenAIJson(
         // GPT-5 renamed max_tokens and rejects temperature outright - same
         // constraints documented in chat/index.ts's callOpenAISync.
         max_completion_tokens: 8192,
-        reasoning_effort: "minimal",
+        // Luna rejects "minimal"; only the nano family accepts it.
+        reasoning_effort: model.includes("nano") ? "minimal" : "none",
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
@@ -771,7 +774,9 @@ async function callGenerationJson(
       console.warn(
         `studybody: OpenAI batch failed (${err instanceof Error ? err.message : err}), retrying via DeepSeek`,
       );
-      return await callDeepSeekJson(deepSeekKey, systemPrompt, userPrompt);
+      // Thinking off: with it on, DeepSeek spent all 8,192 tokens reasoning
+      // (78s) and wrote nothing, and the retry ran past the client's limit.
+      return await callDeepSeekJson(deepSeekKey, systemPrompt, userPrompt, { thinking: false });
     }
   }
   return await callWithFallback(deepSeekKey, openAiKey, systemPrompt, userPrompt);

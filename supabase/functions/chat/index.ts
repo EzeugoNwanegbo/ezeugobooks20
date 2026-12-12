@@ -106,13 +106,7 @@ interface ChatBody {
 //     worth nothing,
 //   - the label is ours to author, count included. The client never composes it.
 type AnswerTimelineIcon =
-  | "reading"
-  | "file"
-  | "retrieval"
-  | "search"
-  | "web"
-  | "writing"
-  | "thinking";
+  "reading" | "file" | "retrieval" | "search" | "web" | "writing" | "thinking";
 
 type AnswerStepStatus = "pending" | "active" | "done" | "empty" | "failed";
 
@@ -167,7 +161,9 @@ class StudentFacingError extends Error {
 //
 // Two tiers, picked per mode: the deep tier costs ~4x input / 3x output, which
 // is worth it for the long structured answers and not for a three-paragraph one.
-const OPENAI_MODEL_FAST = "gpt-5-nano"; // $0.05 / $0.40 per 1M
+// gpt-5-nano was retired by OpenAI (404 model_not_found, seen 2026-12-11), so
+// the fast tier runs on the deep model until a cheaper successor is chosen.
+const OPENAI_MODEL_FAST = "gpt-5.6-luna"; // was gpt-5-nano, $0.05 / $0.40 per 1M
 const OPENAI_MODEL_DEEP = "gpt-5.6-luna"; // $0.20 / $1.20 per 1M
 
 function answerModel(mode: Mode): string {
@@ -1101,7 +1097,7 @@ function callDeepSeekStream(
  * deliberation it will actually accept.
  */
 function reasoningEffortFor(model: string): string {
-  return model === OPENAI_MODEL_FAST ? "minimal" : "none";
+  return model.includes("nano") ? "minimal" : "none";
 }
 
 /**
