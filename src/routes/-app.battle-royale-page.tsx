@@ -1177,7 +1177,7 @@ function PlayView({
             <p className="font-mono text-[10.5px] uppercase tracking-wide text-muted-foreground">
               MCQ · {index + 1}/{questions.length}
             </p>
-            <p className="mt-2 text-sm font-medium leading-relaxed">{question.prompt}</p>
+            <p className="mt-2 whitespace-pre-line text-sm font-medium leading-relaxed">{question.prompt}</p>
             <div className="mt-3 flex flex-col gap-2">
               {(question.options ?? []).map((option) => {
                 const picked = answers[question.id] === option.id;

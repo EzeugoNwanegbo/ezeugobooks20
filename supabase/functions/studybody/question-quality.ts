@@ -10,7 +10,28 @@ export function difficultyLabel(value: unknown) {
   return questionDifficulty(value) === "hard" ? "Applied" : "Recall";
 }
 type Option = { id: string; text: string };
-const labels = ["A", "B", "C", "D"];
+const labels = ["A", "B", "C", "D", "E"];
+
+/**
+ * Exam formats whose options must stay where the model put them: combination
+ * options that point at other letters ("A and C only", "All of the above"),
+ * and the fixed assertion-reason and numbered-statement keys. Re-lettering any
+ * of these would break them, and their options are not meant to look alike.
+ */
+export function fixedOrderMcq(question: Record<string, unknown>): boolean {
+  const options = question.options;
+  if (!Array.isArray(options)) return false;
+  if (typeof question.prompt === "string" && /^\s*assertion\s*:/im.test(question.prompt))
+    return true;
+  return options.some(
+    (o) =>
+      typeof o?.text === "string" &&
+      /\b(all|none) of the above\b|^\s*(both|neither)\b|\b[a-e]\s*(,|and|&|or)\s*[a-e]\b|^\s*[a-e]\s+only\b|^\s*only\s+[a-e1-4]\b|\b[1-4]\s*(,|and)\s*[1-4]\b|^\s*all four\b|\bassertion\b|\breason\b/i.test(
+        o.text,
+      ),
+  );
+}
+
 export function validMcq(question: Record<string, unknown>): boolean {
   const options = question.options;
   if (
@@ -19,23 +40,24 @@ export function validMcq(question: Record<string, unknown>): boolean {
     typeof question.explanation !== "string" ||
     !question.explanation.trim() ||
     !Array.isArray(options) ||
-    options.length !== 4
+    (options.length !== 4 && options.length !== 5)
   )
     return false;
+  const ids = labels.slice(0, options.length);
   if (
     !options.every(
       (o) =>
         o &&
         typeof o.id === "string" &&
-        labels.includes(o.id) &&
+        ids.includes(o.id) &&
         typeof o.text === "string" &&
         o.text.trim(),
     )
   )
     return false;
   if (
-    new Set(options.map((o) => o.id)).size !== 4 ||
-    !labels.includes(String(question.correct_answer))
+    new Set(options.map((o) => o.id)).size !== options.length ||
+    !ids.includes(String(question.correct_answer))
   )
     return false;
   const texts = options.map((o) =>
@@ -45,14 +67,16 @@ export function validMcq(question: Record<string, unknown>): boolean {
       .trim()
       .replace(/[.!?]+$/, ""),
   );
-  if (new Set(texts).size !== 4 || texts.some((t) => /^(?:all|none) of (?:the )?above\b/.test(t)))
-    return false;
+  if (new Set(texts).size !== options.length) return false;
+  // Fixed exam keys are meant to differ in shape; the length checks below are
+  // for options a student would otherwise compare side by side.
+  if (fixedOrderMcq(question)) return true;
   const words = texts.map((t) => t.split(/\s+/).length),
     chars = texts.map((t) => t.length);
   // Reject surface cues rather than padding distractors with unsupported facts.
-  if (Math.max(...words) - Math.min(...words) > Math.max(2, Math.ceil(Math.min(...words) * 0.25)))
+  if (Math.max(...words) - Math.min(...words) > Math.max(3, Math.ceil(Math.min(...words) * 0.5)))
     return false;
-  if (Math.max(...chars) - Math.min(...chars) > Math.max(14, Math.ceil(Math.min(...chars) * 0.5)))
+  if (Math.max(...chars) - Math.min(...chars) > Math.max(20, Math.ceil(Math.min(...chars) * 0.75)))
     return false;
   const correct = options.findIndex((o) => o.id === question.correct_answer);
   const others = words.filter((_, i) => i !== correct);
@@ -81,6 +105,7 @@ function contentWords(text: unknown): string[] {
  * student can pick it by matching words without knowing anything.
  */
 export function leaksAnswer(question: Record<string, unknown>): boolean {
+  if (fixedOrderMcq(question)) return false;
   const options = question.options as Option[] | undefined;
   if (!Array.isArray(options)) return false;
   const correct = options.find((o) => o.id === question.correct_answer);
@@ -152,23 +177,42 @@ export function balanceMcqs(
 ): Record<string, unknown>[] {
   if (questions.some((q) => !validMcq(q)))
     throw new Error("Cannot balance invalid multiple-choice questions.");
-  // Balance the whole accepted set, then shuffle it. Unlike repeating bags of
-  // four, the last letter of each four-question block is not forced.
-  const order = shuffle([0, 1, 2, 3], random);
-  const slots = shuffle(
-    questions.map((_, i) => order[i % 4]),
-    random,
-  );
-  return questions.map((q, i) => {
+  // Balance the re-letterable questions as a whole set, then shuffle. Unlike
+  // repeating bags of five, the last letter of each block is not forced.
+  // Fixed-order formats keep their letters: moving "A and C only" or an
+  // assertion-reason key would change what it means.
+  // Grouped by option count, so older four-option questions balance over A-D
+  // and five-option ones over A-E.
+  const slotsFor = new Map<number, number[]>();
+  for (const n of [4, 5]) {
+    const count = questions.filter(
+      (q) => !fixedOrderMcq(q) && (q.options as Option[]).length === n,
+    ).length;
+    const order = shuffle(
+      Array.from({ length: n }, (_, i) => i),
+      random,
+    );
+    slotsFor.set(
+      n,
+      shuffle(
+        Array.from({ length: count }, (_, i) => order[i % n]),
+        random,
+      ),
+    );
+  }
+  return questions.map((q) => {
+    if (fixedOrderMcq(q)) return q;
     const options = q.options as Option[];
+    const ids = labels.slice(0, options.length);
+    const slot = slotsFor.get(options.length)!.shift()!;
     const correct = options.find((o) => o.id === q.correct_answer)!;
     const wrong = shuffle(
       options.filter((o) => o !== correct),
       random,
     );
-    const next = labels.map((id, j) => ({
+    const next = ids.map((id, j) => ({
       id,
-      text: j === slots[i] ? correct.text : wrong.shift()!.text,
+      text: j === slot ? correct.text : wrong.shift()!.text,
     }));
     const map: Record<string, string> = {};
     for (const original of options)
@@ -176,7 +220,7 @@ export function balanceMcqs(
     return {
       ...q,
       options: next,
-      correct_answer: labels[slots[i]],
+      correct_answer: ids[slot],
       explanation: relabel(q.explanation as string, map),
     };
   });

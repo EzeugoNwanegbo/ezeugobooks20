@@ -76,55 +76,78 @@ interface Body {
 
 type DifficultyLevel = "medium" | "hard";
 
-// The distractor half of HARD, kept out of the template literal below so the
-// essay path is not shipped a page of option rules it must ignore. This is the
-// part that answers "the options are not confusing enough": it names the four
-// constructions a real trap is built from, and bans the surface tells (length,
-// hedging, book phrasing, absolutes) that let a student pick the answer without
-// having read anything.
-const TRAP_OPTION_RULES = `
-- There are FOUR options at this level and all four carry weight. ONE is defensible; the OTHER THREE must each be a trap a well-prepared student would seriously consider. A wasted option hands back a free elimination.
-- Build EVERY distractor from the excerpts, using one of these four moves: (a) a statement that is TRUE in the material but does not answer THIS question; (b) the right idea applied to the wrong condition, stage, case or population; (c) a near-miss that changes exactly one decisive detail - a number, a direction, an order, a qualifier; (d) the precise misconception the material exists to correct.
-- Never invent a nonsense, off-topic or absurd option. If a student can strike an option out without knowing the material, that option is broken - rewrite it.
-- Make the options SURFACE-IDENTICAL: same length (within a few words), same grammatical form, same level of detail, same technical vocabulary. The correct answer must NEVER be the longest, the most detailed, the most hedged, or the only one written in the book's exact phrasing.
-- Keep the word-count spread within two words for short options, or 25% for longer options. Keep character lengths close as well. Do not pad the correct option with an explanation. Put all explanations AFTER the options.
-- Use parallel, closely related statements that differ in a decisive condition, direction, mechanism, threshold or sequence. Similar wording must test precise knowledge, not make two options simultaneously correct. Verify that EXACTLY ONE option answers the stem; if the source cannot distinguish the best two, rewrite the item.
-- Never use ambiguous grammar, hidden assumptions, misleading negatives or irrelevant complexity to manufacture difficulty. Distractors must be plausible to someone with incomplete knowledge, and decisively incorrect for THIS stem according to the source.
-- No "all of the above", no "none of the above", and no absolutes ("always", "never", "only") that appear only in the wrong options.
-- Choosing between the best two options must turn on ONE specific fact from the excerpts - not on general reasoning, tone or plausibility.
-- No wording match between the stem and the correct option. If a student can find the answer by spotting the option that reuses the stem's words, the question is broken - reword the option, not the stem.
-- The four options must not split 3-vs-1 in form or claim: no option standing apart in shape, length, subject or specificity, and no two options saying the same thing in different words. Noticing "the odd one out" must gain the student nothing.
+// EXAM STYLE. Modelled on about 3,600 real past questions from Nigerian 2nd MB
+// exams (anatomy, histology, physiology, biochemistry; class compilations
+// covering 2021-2025). Those papers do several things the old rules banned:
+// five options; EXCEPT / NOT / odd-one-out stems; "Regarding X:" stems whose
+// options are statements; combination options ("A and C only", "All of the
+// above"); and biochemistry's assertion-reason and numbered-statement keys.
+// Students are examined in that format, so practising in another trains the
+// wrong reflexes. The examples in these rules are written for this prompt, not
+// copied from the papers.
+//
+// The distractor craft is what those papers do best and is spelled out
+// mechanically, for the reason the note above difficultyInstruction gives:
+// "make the options confusing" is agreed with and ignored.
+const EXAM_OPTION_RULES = `
+EXAM FORMAT (match real medical-school MB exam papers):
+- FIVE options, A to E. Options are short: a term, a value, a structure, or one clause. The correct option must never stand out by length, detail or hedging.
+- Vary the stem form across the batch:
+  1. Direct question or completion: "The nerve supply of X is:", "Which of the following ...?"
+  2. Statement stem: "Regarding X:", "Concerning X:", "The true statement about X is:". Every option is a different statement about X and exactly one is true.
+  3. Negative stem: EXCEPT, NOT, INCORRECT, FALSE, or "the ODD one out", with the negative word in CAPITALS. Four options are true of the topic and one is not. About one question in four.
+  4. Combination options, now and then: the LAST option combines earlier ones ("A and C only", "All of the above", "None of the above"). Make it the key only when it truly is - it must not be always right or always wrong.
+- Build distractors the way examiners do, from the same material:
+  (a) a sibling from the same list or class: the other branches, roots, isomer types, layers, enzymes of the pathway;
+  (b) a one-word swap that flips the fact: medial for lateral, abduction for extension, inner for outer, inhibits for activates, a neighbouring root value or number;
+  (c) the right fact about a neighbouring structure, stage or process;
+  (d) a true statement about the topic that does not answer this stem.
+  At most one option per question may be a plausible-sounding but wrong technical term.
+- Never invent an absurd or off-topic option. If a student can strike an option out without knowing the material, rewrite it.
+- Exactly ONE option is the key. If the excerpts could defend two, rewrite the item.
+- Single-answer options are re-lettered after you return them, so the explanation names options by what they say, never by letter. Combination options are kept in place and must refer to the letters as written.
 `;
 
-// The check HARD ends on, split out of the bullets above so MEDIUM can reuse the
-// trap rules without inheriting item 3 - which bans exactly the single-fact stem
-// MEDIUM is built on. HARD_OPTION_RULES below recomposes the two, so the text
-// HARD is sent is unchanged.
-const HARD_OPTION_SELF_CHECK = `
+const EXAM_SELF_CHECK = `
 SELF-CHECK BEFORE RETURNING - rewrite anything that fails:
-1. Could someone who never read the material eliminate any option from its wording alone? Then that option is too weak.
-2. Is any distractor obviously false or off-topic? Then it is wasted - replace it with a real trap.
-3. Does one sentence of one excerpt answer the stem outright? Then the question is too easy.
-4. Is the correct option findable by matching wording with the stem, or by elimination on form alone? Then rewrite the options.
-5. The explanation is ONE sentence. Name the deciding fact and the tempting wrong option it kills - nothing else. No restating the stem, no summarising the topic.
+1. Could someone who never studied this eliminate an option from its wording alone? Then that option is too weak.
+2. Would a student who half-learned the topic seriously consider every distractor? Replace any that are wasted.
+3. Does the batch mix stem forms, with at least one negative stem and one statement stem when it has five or more questions?
+4. Is the correct option findable by matching words with the stem? Then reword the option.
+5. The explanation is ONE sentence: the deciding fact and the tempting wrong option it rules out.
 `;
 
-const HARD_OPTION_RULES = `${TRAP_OPTION_RULES}${HARD_OPTION_SELF_CHECK}`;
+// APPLIED adds the forms that need two or more facts to answer. The clinical
+// correlation is the short kind these papers use (a lesion and its deficit, a
+// finding and its cause), not a long case history. Assertion-reason and the
+// numbered-statement key use the papers' exact fixed option wording, which is
+// why those options are never shuffled (see fixedOrderMcq).
+const APPLIED_EXAM_FORMS = `
+APPLIED QUESTION FORMS (mix these; every one needs two or more facts):
+1. Clinical correlation in one or two sentences, no long story: an injury, lesion, deficit or abnormal finding, then which structure, nerve, enzyme or mechanism explains it - or what is lost after a stated injury. Use it only where the excerpts give the supply, relations or function involved; otherwise ask what follows from a stated change.
+2. Assertion and reason. The stem is exactly "Assertion: <statement>\\nReason: <statement>" and the options are EXACTLY these five, in this order:
+   A "Both are true and the reason explains the assertion"
+   B "Both are true but the reason does not explain the assertion"
+   C "The assertion is true but the reason is false"
+   D "The assertion is false but the reason is true"
+   E "Both the assertion and the reason are false"
+   Spread the key across all five, not mostly A.
+3. Numbered statements. The stem is "Concerning X:" then four statements, each on its own line, numbered 1 to 4. The options are EXACTLY these five, in this order:
+   A "1, 2 and 3 are correct"
+   B "1 and 3 are correct"
+   C "2 and 4 are correct"
+   D "Only 4 is correct"
+   E "All four are correct"
+   Every statement must be decidable from the excerpts.
+4. Hard statement stems: "Regarding X:" with close variants that only a specific detail separates.
+In a batch of five or more, use at least three of these forms.
+`;
 
-// MEDIUM gets the SAME four distractor constructions and the same ban on surface
-// tells - that is where a question's bite actually comes from - and a self-check
-// that inverts HARD's item 3. At this level one sentence of the material IS
-// allowed to hold the answer; what is not allowed is a scenario stem, so the
-// check hunts for that instead, and adds one asking whether the fact chosen is
-// precise enough to be worth asking at all.
-const MEDIUM_OPTION_RULES = `${TRAP_OPTION_RULES}
-SELF-CHECK BEFORE RETURNING - rewrite anything that fails:
-1. Could someone who never read the material eliminate any option from its wording alone? Then that option is too weak.
-2. Is any distractor obviously false or off-topic? Then it is wasted - replace it with a real trap.
-3. Does the stem describe a case, a person, a company or any invented situation? Then it is wrong for this level - ask for the fact directly instead.
-4. Could a student reach the answer from general knowledge, common sense, or the shape of the words? Then the fact is too soft - pick a sharper one.
-5. Is the correct option findable by matching wording with the stem, or by elimination on form alone? Then rewrite the options.
-6. The explanation is ONE sentence. Name the deciding fact and the tempting wrong option it kills - nothing else. No restating the stem, no summarising the topic.
+const HARD_OPTION_RULES = `${APPLIED_EXAM_FORMS}${EXAM_OPTION_RULES}${EXAM_SELF_CHECK}`;
+
+// MEDIUM keeps the single-answer exam forms and asks for the fact directly, so
+// its check also hunts for a scenario stem.
+const MEDIUM_OPTION_RULES = `${EXAM_OPTION_RULES}${EXAM_SELF_CHECK}6. Does the stem describe a case, a person or an invented situation? Then it is wrong for this level - ask for the fact directly.
 `;
 
 // The written-answer half. An essay has no distractors to confuse, so hard here
@@ -156,7 +179,8 @@ THE ANSWER (what a full-mark response must contain):
 const HIGH_YIELD_RULES = `
 WHAT TO ASK ABOUT (choose what an examiner would actually test):
 - Spend questions on mechanisms, causes, defining features, how to tell similar things apart, classifications, indications and contraindications, complications, management steps, and the reasons behind them.
-- Avoid trivia: dates, years, historical firsts, who founded what, acronym expansions, headcounts and statistics. Only ask one if the material is mostly made of them or marks that fact as important, and never more than one per batch.
+- Precise textbook detail IS fair game and is what exams test: nerve supply and root values, relations, boundaries and contents, branches, origins and actions, normal values and ranges, ossification times, enzymes, sites and products of pathways.
+- Avoid trivia ABOUT the subject: dates of historical events, who discovered or founded what, acronym expansions, statistics about institutions or countries. Only ask one if the material is mostly made of them, and never more than one per batch.
 - One question per idea. Never ask the same fact twice in different words, and never ask it backwards (X given Y, then Y given X).
 - Spread the batch across the whole topic instead of clustering on the first excerpt.
 `;
@@ -198,7 +222,7 @@ function difficultyInstruction(level: DifficultyLevel, type: "mcq" | "essay"): s
 THE QUESTION (stem):
 - Do NOT ask what something is. Ask what FOLLOWS from it: give a concrete scenario, case, dataset or worked situation and ask for the consequence, the mechanism, the exception, the next step, or the best explanation.
 - Every question must require combining at least TWO separate facts from the excerpts. If a single sentence of the material answers it, it is too easy - rewrite it.
-- Make the student INFER before they answer: describe the findings, features or situation WITHOUT naming the condition, concept or mechanism being tested, so they must first work out what it is, then answer a second question about it (its cause, mechanism, complication, exception or next step). The name of the thing being tested never appears in the stem.
+- Make the student INFER before they answer: where a case or finding is given, do not name the structure, condition or mechanism being tested, so they must first work out what it is, then answer about it (its cause, supply, mechanism, consequence or exception).
 - Mine the hard parts of the material: exceptions, conditions ("only when...", "unless..."), thresholds and limits, ordering and precedence, mechanisms, and any point the text itself flags as commonly confused.
 - Prefer "most likely", "best explanation" and "most appropriate next step" questions, where more than one option is partly right and only a specific fact from the excerpts makes one best.
 - Precise, unpadded wording. Never define a term in the stem that the answer depends on, and never hint at the answer.
@@ -899,7 +923,7 @@ ${type === "mcq" ? mcqShape() : ESSAY_SHAPE}
 }
 ${
   type === "mcq"
-    ? `Exactly FOUR options (A–D), one correct option id. "correct_answer" is that option's id. The options are RE-LETTERED after you return them, so never refer to an option by its letter in the prompt or the explanation - name it by what it says. All options must be closely matched in length and structure, with one defensible best answer.`
+    ? `Exactly FIVE options (A–E), one correct option id. "correct_answer" is that option's id. Single-answer options are RE-LETTERED after you return them, so the explanation names options by what they say, never by letter. One defensible best answer.`
     : "options must be []. correct_answer is the ideal written answer."
 }`;
 }
@@ -939,7 +963,7 @@ ${
 function mcqShape(): string {
   const explanation =
     "ONE short sentence: the deciding source fact and why the closest distractor is wrong";
-  const options = `[{"id":"A","text":"..."},{"id":"B","text":"..."},{"id":"C","text":"..."},{"id":"D","text":"..."}]`;
+  const options = `[{"id":"A","text":"..."},{"id":"B","text":"..."},{"id":"C","text":"..."},{"id":"D","text":"..."},{"id":"E","text":"..."}]`;
   return `    {
       "prompt": "question text grounded in the excerpts",
       "options": ${options},

@@ -2103,7 +2103,7 @@ function SessionView({
                                   {correct ? "Correct" : "Incorrect"}
                                 </span>
                               </div>
-                              <p className="text-sm font-medium break-words">{question.prompt}</p>
+                              <p className="whitespace-pre-line text-sm font-medium break-words">{question.prompt}</p>
                               <p className="mt-2 flex items-start gap-1.5 text-sm break-words">
                                 <span className="min-w-0">
                                   <span className="font-semibold">Your answer: </span>
@@ -2150,7 +2150,7 @@ function SessionView({
                             {question.question_type} · {difficultyLabel(question.difficulty)} ·{" "}
                             {index + 1}
                           </div>
-                          <p className="text-sm font-medium break-words">{question.prompt}</p>
+                          <p className="whitespace-pre-line text-sm font-medium break-words">{question.prompt}</p>
                           <SourceOrWarn question={question} sourcesStripped={!!challengeId} />
                           {isMcq ? (
                             <div className="mt-3 space-y-2">
@@ -2289,7 +2289,7 @@ function SessionView({
                       {question.question_type} - {difficultyLabel(question.difficulty)} -{" "}
                       {index + 1}
                     </div>
-                    <p className="text-sm font-medium break-words">{question.prompt}</p>
+                    <p className="whitespace-pre-line text-sm font-medium break-words">{question.prompt}</p>
                     {/* Same line as every other question list, rather than a
                         second copy of it that could drift. */}
                     <SourceOrWarn question={question} sourcesStripped={!!challengeId} />
