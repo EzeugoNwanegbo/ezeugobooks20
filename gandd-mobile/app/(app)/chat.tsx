@@ -123,6 +123,7 @@ export default function ChatScreen() {
   const keyboardHeight = useKeyboardHeight();
   const keyboardShown = keyboardHeight > 0;
   const scrollRef = useRef<ScrollView>(null);
+  const inputRef = useRef<TextInput>(null);
   const abortRef = useRef<AbortController | null>(null);
   const conversationIdRef = useRef<string | null>(null);
   const { openId, clearOpen } = useConversation();
@@ -440,12 +441,20 @@ export default function ChatScreen() {
     abortRef.current?.abort();
   };
 
+  // Always give visible feedback: on an empty chat a silent reset looked like a
+  // dead button (Play rejected the app for "unresponsive UI elements").
   const newChat = () => {
     haptics.light();
+    const alreadyFresh = messages.length === 0 && !sending && draft.trim().length === 0;
     abortRef.current?.abort();
     setSending(false);
     setMessages([]);
+    setDraft("");
     conversationIdRef.current = null;
+    toast.message(
+      alreadyFresh ? "You're already in a new chat. Type your question below." : "New chat started",
+    );
+    inputRef.current?.focus();
   };
 
   return (
@@ -565,6 +574,7 @@ export default function ChatScreen() {
                 />
               </Pressable>
               <TextInput
+                ref={inputRef}
                 value={draft}
                 onChangeText={setDraft}
                 placeholder="Ask about your study material..."
