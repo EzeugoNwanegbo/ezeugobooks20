@@ -10,6 +10,7 @@ import { primeDedupSchema } from "@/lib/content-hash";
 import { db } from "@/lib/studybody-data";
 import type { StudyDocument } from "@/lib/studybody-client";
 import { pageFromChunks, type PageText } from "@/lib/page-text-match";
+import { displayTitle } from "@/lib/source-pages";
 
 export { findQuote, type PageText } from "@/lib/page-text-match";
 
@@ -35,6 +36,7 @@ export function libraryFiles(): Promise<LibraryFile[]> {
 function nameKey(name: string): string {
   return name
     .toLowerCase()
+    .normalize("NFKD")
     .replace(/\.(pdf|pptx?|docx?|txt|png|jpe?g)$/i, "")
     .replace(/[^a-z0-9]+/g, "");
 }
@@ -53,7 +55,26 @@ export async function findFile(name: string): Promise<LibraryFile | null> {
   const key = nameKey(name);
   if (!key) return null;
   const loose = files.filter((f) => nameKey(f.file_name) === key);
-  return loose.length === 1 ? loose[0]! : null;
+  if (loose.length) return oneBook(loose);
+  // Answers cite the book by its short title ("Hutchison's Clinical Methods
+  // E-Book") while the upload keeps the whole download name ("Hutchisons
+  // Clinical Methods E-Book - An Integrated Approach -- Michael Glynn ...
+  // (WeLib.org)-1.pdf"). Accept a file whose name STARTS with the cited title,
+  // either raw or as cleaned for display, as long as every such file is the
+  // same book.
+  if (key.length < 8) return null;
+  const starts = files.filter(
+    (f) =>
+      nameKey(f.file_name).startsWith(key) || nameKey(displayTitle(f.file_name)).startsWith(key),
+  );
+  return starts.length ? oneBook(starts) : null;
+}
+
+// Several rows can be the same book uploaded more than once. Those are one
+// match; two different books with the same opening title are not.
+function oneBook(files: LibraryFile[]): LibraryFile | null {
+  const keys = new Set(files.map((f) => nameKey(f.file_name)));
+  return keys.size === 1 ? files[0]! : null;
 }
 
 const pageCache = new Map<string, Promise<PageText>>();

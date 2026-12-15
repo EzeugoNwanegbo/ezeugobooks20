@@ -197,7 +197,7 @@
 
 /* ── Reader ────────────────────────────────────────────────────────────── */
 .gd-reader {
-  flex: 0 0 440px;
+  flex: 0 0 min(560px, 42vw);
   min-width: 0;
   height: 100%;
   overflow-y: auto;
@@ -210,7 +210,7 @@
 }
 @media (min-width: 1440px) {
   .gd-reader {
-    flex-basis: 480px;
+    flex-basis: 640px;
   }
 }
 .gd-reader-sheet {

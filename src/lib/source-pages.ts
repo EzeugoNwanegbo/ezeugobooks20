@@ -118,6 +118,10 @@ export function citationText(title: string, page: Pick<SourcePage, "pdf" | "book
 export function displayTitle(fileName: string): string {
   const cleaned = fileName
     .replace(/\.(pdf|pptx?|docx?|txt|png|jpe?g|webp|epub)$/i, "")
+    // Library-site names ("Title -- Author; Author -- Publisher -- ( WeLib.org )-1"):
+    // the title is the part before the first " -- ".
+    .replace(/\s+--\s.*$/s, "")
+    .replace(/\s*\(\s*welib(\.org)?\s*\)(-\d+)?/gi, "")
     .replace(/^(dokumen\.pub|pdfcoffee\.com|vdoc\.pub|ebin\.pub|epdf\.pub)[_\-\s]+/i, "")
     .replace(/[\s_-]*[([]?\s*(z-?lib(rary)?(\.org)?|libgen(\.\w+)?|anna'?s archive)\s*[)\]]?/gi, "")
     .replace(/[_]+/g, " ")

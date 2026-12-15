@@ -7,7 +7,9 @@
 //   Uploads keep text only, so this is what exists for every file.
 // - Page: when the student opens their own copy of the PDF ("Open the full PDF
 //   here"), pdf.js draws the actual page and the highlight is placed from that
-//   page's text layer. The file stays on the device; nothing is uploaded.
+//   page's text layer. The file stays on the device; nothing is uploaded. This
+//   browser remembers it (local-pdfs.ts), so every later citation from that
+//   book opens straight onto the real page.
 // A highlight is drawn only where the quoted words are found exactly. Never a
 // guess.
 
@@ -31,6 +33,7 @@ import {
   type LibraryFile,
   type PageText,
 } from "@/lib/page-text";
+import { forgetLocalPdf, loadLocalPdf, saveLocalPdf } from "@/lib/local-pdfs";
 import type { HighlightRect, RenderablePdf } from "@/lib/pdf-render";
 import { citationText, displayTitle, type SourcePage } from "@/lib/source-pages";
 import "./page-reader.css";
@@ -131,8 +134,9 @@ export function PageReaderPanel() {
   );
 }
 
-// Files the student opened in this session, by library file id. Kept in memory
-// only, so stepping between pages of the same book does not ask again.
+// Files open in this session, by library file name, so stepping between pages
+// of the same book does not re-read storage. The bytes themselves are
+// remembered across visits by local-pdfs.ts.
 const openedPdfs = new Map<string, RenderablePdf>();
 
 function ReaderBody({
@@ -151,6 +155,8 @@ function ReaderBody({
   const [failed, setFailed] = useState(false);
   const [pdf, setPdf] = useState<RenderablePdf | null>(null);
   const [opening, setOpening] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [showText, setShowText] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const headingRef = useRef<HTMLSpanElement>(null);
 
@@ -164,14 +170,34 @@ function ReaderBody({
         const found = await findFile(page.doc);
         if (!live) return;
         setFile(found);
-        setPdf(found ? (openedPdfs.get(found.id) ?? null) : null);
+        const inMemory = found ? (openedPdfs.get(found.file_name) ?? null) : null;
+        setPdf(inMemory);
         if (!found) return;
+        if (!inMemory) void restorePdf(found);
         const loaded = await loadPageText(found.id, page.pdf);
         if (live) setText(loaded);
       } catch {
         if (live) setFailed(true);
       }
     })();
+    // A PDF this browser remembers from an earlier visit: open it without
+    // asking, so the real page shows on its own.
+    async function restorePdf(found: LibraryFile) {
+      setRestoring(true);
+      try {
+        const bytes = await loadLocalPdf(found.file_name);
+        if (!bytes || !live) return;
+        const { openPdfBytes } = await import("@/lib/pdf-render");
+        const doc = await openPdfBytes(bytes);
+        openedPdfs.set(found.file_name, doc);
+        if (live) setPdf(doc);
+      } catch {
+        // A remembered file that no longer opens is dropped, not retried.
+        void forgetLocalPdf(found.file_name);
+      } finally {
+        if (live) setRestoring(false);
+      }
+    }
     return () => {
       live = false;
     };
@@ -205,8 +231,12 @@ function ReaderBody({
         toast.error(`That PDF has ${doc.numPages} pages, so it can't be this file.`);
         return;
       }
-      openedPdfs.set(file.id, doc);
+      openedPdfs.set(file.file_name, doc);
       setPdf(doc);
+      setShowText(false);
+      if (await saveLocalPdf(file.file_name, picked)) {
+        toast.success("Saved on this computer. Pages from this book will open here from now on.");
+      }
     } catch {
       toast.error("Couldn't open that file as a PDF.");
     } finally {
@@ -264,7 +294,7 @@ function ReaderBody({
         </p>
       ) : failed ? (
         <p className="gd-reader-note">Couldn&apos;t load this page. Check your connection.</p>
-      ) : pdf && file ? (
+      ) : pdf && file && !showText ? (
         <PdfPage
           key={`${file.id}#${page.pdf}`}
           pdf={pdf}
@@ -272,6 +302,10 @@ function ReaderBody({
           quotes={page.quotes}
           storedText={text?.text ?? ""}
         />
+      ) : restoring && !showText ? (
+        <div className="gd-paper" aria-busy="true">
+          <p className="gd-paper-empty">Opening your PDF…</p>
+        </div>
       ) : (
         <TextPage key={`${page.doc}#${page.pdf}`} page={page} text={text} bookPage={bookPage} />
       )}
@@ -289,16 +323,28 @@ function ReaderBody({
               onChange={(e) => void openPdf(e.target.files?.[0])}
             />
             {pdf ? (
-              <button
-                type="button"
-                className="gd-reader-btn"
-                onClick={() => {
-                  openedPdfs.delete(file.id);
-                  setPdf(null);
-                }}
-              >
-                Show page text
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="gd-reader-btn"
+                  data-primary={showText ? "" : undefined}
+                  onClick={() => setShowText((v) => !v)}
+                >
+                  {showText ? "Show the real page" : "Show page text"}
+                </button>
+                <button
+                  type="button"
+                  className="gd-reader-btn"
+                  onClick={() => {
+                    openedPdfs.delete(file.file_name);
+                    void forgetLocalPdf(file.file_name);
+                    setPdf(null);
+                    toast.success("Removed from this computer");
+                  }}
+                >
+                  Forget this PDF
+                </button>
+              </>
             ) : (
               <button
                 type="button"
