@@ -5,7 +5,8 @@ import { Redirect } from "expo-router";
 import { Eye, EyeOff } from "lucide-react-native";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
-import { signInWithGoogleNative } from "@/lib/native-auth";
+import * as AppleAuthentication from "expo-apple-authentication";
+import { signInWithAppleNative, signInWithGoogleNative } from "@/lib/native-auth";
 import { BrandText, Button, Card, Field } from "@/components/ui";
 import { Splash } from "@/components/splash";
 import { toast } from "@/components/toast";
@@ -30,6 +31,7 @@ export default function AuthScreen() {
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [googleSubmitting, setGoogleSubmitting] = useState(false);
+  const [appleSubmitting, setAppleSubmitting] = useState(false);
 
   // Already signed in — bounce out of the auth screen.
   if (user && !loading) {
@@ -92,6 +94,20 @@ export default function AuthScreen() {
     }
   };
 
+  const handleApple = async () => {
+    if (appleSubmitting) return;
+    setAppleSubmitting(true);
+    setAuthNotice(null);
+    try {
+      await signInWithAppleNative();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Apple sign-in failed";
+      if (!message.toLowerCase().includes("cancel")) toast.error(message);
+    } finally {
+      setAppleSubmitting(false);
+    }
+  };
+
   return (
     <View style={styles.flex}>
       <ScrollView
@@ -140,6 +156,20 @@ export default function AuthScreen() {
             icon={<Text style={styles.googleG}>G</Text>}
             style={{ marginTop: 22 }}
           />
+
+          {Platform.OS === "ios" ? (
+            <AppleAuthentication.AppleAuthenticationButton
+              buttonType={
+                isSignup
+                  ? AppleAuthentication.AppleAuthenticationButtonType.SIGN_UP
+                  : AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN
+              }
+              buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
+              cornerRadius={radius.md}
+              onPress={handleApple}
+              style={[styles.appleButton, appleSubmitting && { opacity: 0.6 }]}
+            />
+          ) : null}
 
           <View style={styles.divider}>
             <View style={styles.line} />
@@ -219,6 +249,7 @@ export default function AuthScreen() {
 }
 
 const styles = StyleSheet.create({
+  appleButton: { height: 48, width: "100%", marginTop: 12 },
   flex: { flex: 1, backgroundColor: colors.bg },
   scroll: {
     flexGrow: 1,

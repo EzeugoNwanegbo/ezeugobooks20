@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Globe, Paperclip, Plus, Send, Square, X } from "lucide-react-native";
+import { Globe, Paperclip, Pencil, Plus, Send, Square, X } from "lucide-react-native";
 import {
   ActivityIndicator,
   Alert,
@@ -117,6 +117,8 @@ export default function ChatScreen() {
   // Detailed+ answers already had today, against NOTES_DAILY_LIMIT.
   const [notesUsedToday, setNotesUsedToday] = useState(0);
   const [draft, setDraft] = useState("");
+  // The sent question being edited, if any (see startEdit).
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [libraryDocs, setLibraryDocs] = useState<LinkDocument[]>([]);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
@@ -293,7 +295,10 @@ export default function ChatScreen() {
 
   // Runs one full Q&A turn for an arbitrary prompt — the composer's draft, or a
   // highlight-and-explain follow-up — streaming the answer into a new message.
-  const runTurn = async (text: string) => {
+  // `base` is the conversation to answer from. It is the current chat for a new
+  // question, or the chat cut off just before an edited question (the same as
+  // the website's edit: the old question and everything after it are replaced).
+  const runTurn = async (text: string, base: Msg[] = messages) => {
     if (!text || sending) return;
     if (!profile) {
       Alert.alert("Almost there", "Finish onboarding before chatting with G&D.");
@@ -313,14 +318,14 @@ export default function ChatScreen() {
     }
 
     // Build the history the function sees from the finalized turns so far.
-    const history: ChatTurn[] = messages
+    const history: ChatTurn[] = base
       .filter((m) => m.text.trim().length > 0)
       .map((m) => ({ role: m.role, content: m.text }));
     history.push({ role: "user", content: text });
 
     const assistantId = nextId();
-    setMessages((cur) => [
-      ...cur,
+    setMessages([
+      ...base,
       { id: nextId(), role: "user", text },
       {
         id: assistantId,
@@ -352,7 +357,7 @@ export default function ChatScreen() {
     const manuallySelected = selectedDocIds.length > 0;
     let documents: Awaited<ReturnType<typeof retrieveChatContext>> = [];
     if (manuallySelected || !looksCasualMessage(text)) {
-      const recentText = messages
+      const recentText = base
         .slice(-6)
         .map((m) => m.text)
         .join(" ");
@@ -433,7 +438,24 @@ export default function ChatScreen() {
     const text = draft.trim();
     if (!text || sending) return;
     setDraft("");
-    void runTurn(text);
+    const editing = editingId ? messages.findIndex((m) => m.id === editingId) : -1;
+    setEditingId(null);
+    void runTurn(text, editing >= 0 ? messages.slice(0, editing) : messages);
+  };
+
+  // Edit a question already sent: put it back in the input box; sending it
+  // replaces that question and everything after it with a fresh answer.
+  const startEdit = (m: Msg) => {
+    if (sending || m.role !== "user") return;
+    haptics.selection();
+    setEditingId(m.id);
+    setDraft(m.text);
+    inputRef.current?.focus();
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    setDraft("");
   };
 
   const stopStreaming = () => {
@@ -450,6 +472,7 @@ export default function ChatScreen() {
     setSending(false);
     setMessages([]);
     setDraft("");
+    setEditingId(null);
     conversationIdRef.current = null;
     toast.message(
       alreadyFresh ? "You're already in a new chat. Type your question below." : "New chat started",
@@ -490,8 +513,25 @@ export default function ChatScreen() {
         >
           {messages.map((m) =>
             m.role === "user" ? (
-              <View key={m.id} style={styles.userBubble}>
-                <Text style={styles.userText}>{m.text}</Text>
+              <View key={m.id} style={styles.userRow}>
+                <Pressable
+                  onLongPress={() => startEdit(m)}
+                  delayLongPress={300}
+                  style={[styles.userBubble, editingId === m.id && styles.userBubbleEditing]}
+                >
+                  <Text style={styles.userText}>{m.text}</Text>
+                </Pressable>
+                {!sending ? (
+                  <Pressable
+                    onPress={() => startEdit(m)}
+                    hitSlop={8}
+                    style={styles.editBtn}
+                    accessibilityLabel="Edit message"
+                  >
+                    <Pencil size={13} color={colors.mutedDim} />
+                    <Text style={styles.editLabel}>Edit</Text>
+                  </Pressable>
+                ) : null}
               </View>
             ) : (
               <View key={m.id} style={styles.assistantBubble}>
@@ -544,6 +584,16 @@ export default function ChatScreen() {
             ]}
           >
             <ModeSelector value={mode} onChange={setMode} notesLeft={notesLeftToday} />
+
+            {editingId ? (
+              <View style={styles.editingBar}>
+                <Pencil size={13} color={colors.accent} />
+                <Text style={styles.editingText}>Editing your message</Text>
+                <Pressable onPress={cancelEdit} hitSlop={10}>
+                  <Text style={styles.editingCancel}>Cancel</Text>
+                </Pressable>
+              </View>
+            ) : null}
 
             {attachedDocs.length > 0 ? (
               <View style={styles.chipRow}>
@@ -784,9 +834,49 @@ const styles = StyleSheet.create({
     paddingBottom: 28,
     gap: 16,
   },
+  userRow: {
+    alignSelf: "flex-end",
+    alignItems: "flex-end",
+    maxWidth: "82%",
+    gap: 4,
+  },
+  userBubbleEditing: {
+    borderWidth: 1,
+    borderColor: colors.accent,
+  },
+  editBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    minHeight: 32,
+    paddingHorizontal: 6,
+  },
+  editLabel: {
+    color: colors.mutedDim,
+    fontFamily: fonts.body,
+    fontSize: 12,
+  },
+  editingBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 4,
+    paddingBottom: 6,
+  },
+  editingText: {
+    flex: 1,
+    color: colors.accent,
+    fontFamily: fonts.body,
+    fontSize: 13,
+  },
+  editingCancel: {
+    color: colors.muted,
+    fontFamily: fonts.body,
+    fontSize: 13,
+  },
   userBubble: {
     alignSelf: "flex-end",
-    maxWidth: "82%",
+    maxWidth: "100%",
     backgroundColor: colors.surfaceElevated,
     borderRadius: radius.lg,
     borderBottomRightRadius: radius.sm,

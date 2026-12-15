@@ -51,3 +51,54 @@ export async function signInWithGoogleNative(): Promise<void> {
   const ok = await completeSessionFromUrl(result.url);
   if (!ok) throw new Error("Could not complete Google sign-in. Please try again.");
 }
+
+/**
+ * Sign in with Apple (iOS only). App Store guideline 4.8 requires it because
+ * the app also offers Google sign-in. Uses the native Apple sheet, then hands
+ * the identity token to Supabase. Supabase must have the Apple provider
+ * enabled with "com.gandd.mobile" listed under Client IDs.
+ */
+export async function signInWithAppleNative(): Promise<void> {
+  // Imported lazily so Android never loads the iOS-only module.
+  const AppleAuthentication = await import("expo-apple-authentication");
+  const Crypto = await import("expo-crypto");
+
+  // Apple signs a SHA-256 of the nonce; Supabase checks it against the raw one.
+  const rawNonce = Crypto.randomUUID();
+  const hashedNonce = await Crypto.digestStringAsync(
+    Crypto.CryptoDigestAlgorithm.SHA256,
+    rawNonce,
+  );
+
+  let credential;
+  try {
+    credential = await AppleAuthentication.signInAsync({
+      requestedScopes: [
+        AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+        AppleAuthentication.AppleAuthenticationScope.EMAIL,
+      ],
+      nonce: hashedNonce,
+    });
+  } catch (err) {
+    if ((err as { code?: string })?.code === "ERR_REQUEST_CANCELED") {
+      throw new Error("Apple sign-in was cancelled.");
+    }
+    throw err;
+  }
+  if (!credential.identityToken) {
+    throw new Error("Apple did not return a sign-in token. Please try again.");
+  }
+
+  const { error } = await supabase.auth.signInWithIdToken({
+    provider: "apple",
+    token: credential.identityToken,
+    nonce: rawNonce,
+  });
+  if (error) throw error;
+
+  // Apple sends the name only on the very first sign-in; keep it if we got it.
+  const name = [credential.fullName?.givenName, credential.fullName?.familyName]
+    .filter(Boolean)
+    .join(" ");
+  if (name) await supabase.auth.updateUser({ data: { full_name: name } });
+}
