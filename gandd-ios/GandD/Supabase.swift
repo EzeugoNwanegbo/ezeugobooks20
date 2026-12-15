@@ -225,6 +225,16 @@ final class Supabase: @unchecked Sendable {
 
     // MARK: Database (PostgREST)
 
+    /// Inserts and decodes the returned rows (for multi-row inserts that need their ids back).
+    func insertReturning<T: Decodable>(_ table: String, _ rows: Any, select: String) async throws -> [T] {
+        var req = try await authed("rest/v1/\(table)", method: "POST", query: [.init(name: "select", value: select)])
+        req.setValue("return=representation", forHTTPHeaderField: "Prefer")
+        req.httpBody = try JSONSerialization.data(withJSONObject: rows)
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        try Self.check(resp, data)
+        return try JSONDecoder().decode([T].self, from: data)
+    }
+
     func select<T: Decodable>(_ table: String, _ query: [URLQueryItem]) async throws -> [T] {
         let req = try await authed("rest/v1/\(table)", query: query)
         let (data, resp) = try await URLSession.shared.data(for: req)
@@ -242,7 +252,7 @@ final class Supabase: @unchecked Sendable {
     }
 
     @discardableResult
-    func insert(_ table: String, _ row: [String: Any], upsert: Bool = false) async throws -> [[String: JSONValue]] {
+    func insert(_ table: String, _ row: Any, upsert: Bool = false) async throws -> [[String: JSONValue]] {
         var req = try await authed("rest/v1/\(table)", method: "POST")
         req.setValue(upsert ? "return=representation,resolution=merge-duplicates" : "return=representation",
                      forHTTPHeaderField: "Prefer")

@@ -101,14 +101,23 @@ struct AuthView: View {
             }
             await app.signedIn()
         } catch {
-            self.error = error.localizedDescription
+            let msg = error.localizedDescription
+            self.error = msg == "Invalid login credentials"
+                ? "Wrong email or password. If you joined G&D with Google, tap Sign in with Google instead."
+                : msg
         }
     }
 
     private func handleApple(_ result: Result<ASAuthorization, Error>) async {
         switch result {
         case .failure(let err):
-            if (err as? ASAuthorizationError)?.code != .canceled { error = err.localizedDescription }
+            let code = (err as? ASAuthorizationError)?.code
+            if code == .canceled { return }
+            // 1000 (.unknown) is what iOS returns when the build isn't signed
+            // with a team that has the Sign in with Apple capability.
+            error = code == .unknown
+                ? "Sign in with Apple isn't set up in this test build yet. Please use Google or email."
+                : err.localizedDescription
         case .success(let auth):
             guard let cred = auth.credential as? ASAuthorizationAppleIDCredential,
                   let tokenData = cred.identityToken, let token = String(data: tokenData, encoding: .utf8) else {
@@ -122,7 +131,10 @@ struct AuthView: View {
                 if !name.isEmpty { try? await Supabase.shared.updateUserMetadata(["full_name": name]) }
                 await app.signedIn()
             } catch {
-                self.error = error.localizedDescription
+                let msg = error.localizedDescription
+                self.error = msg.localizedCaseInsensitiveContains("provider")
+                    ? "Sign in with Apple isn't switched on for G&D yet. Please use Google or email."
+                    : msg
             }
         }
     }
