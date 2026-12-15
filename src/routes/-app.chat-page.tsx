@@ -172,6 +172,91 @@ type DisplayMessage = ChatMessage & {
   activeVersion?: number;
 };
 
+// Highlight-and-ask anchoring. The reader selects RENDERED text (no "**", no
+// link syntax), but the answer is Markdown, so an exact indexOf often misses and
+// the old code then split the Markdown mid-sentence. Instead we find the whole
+// line the selection ends on and open the question right below it, never
+// inside a code block or table.
+function plainMarkdown(text: string): string {
+  return text
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s*(?:[-+*]|\d+[.)])\s+/gm, "")
+    .replace(/[*_`~#>|\\]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function inlineAnchorAfterLine(content: string, selected: string): number {
+  const target = plainMarkdown(selected);
+  if (!target) return -1;
+  const lines = content.split("\n");
+  const plainLines = lines.map(plainMarkdown);
+  const words = target.split(" ");
+  const usable = (probes: string[]) => probes.filter((probe) => probe.trim().length >= 2);
+  const findFrom = (probes: string[], from: number) => {
+    for (const probe of usable(probes)) {
+      const found = plainLines.findIndex((plain, i) => i >= from && plain.includes(probe));
+      if (found !== -1) return found;
+    }
+    return -1;
+  };
+
+  // Where the selection starts, then (from there on) the line where it ends:
+  // a selection can run across several lines, and the box belongs after the
+  // last of them.
+  const startLine = findFrom(
+    [target.slice(0, 40), target.slice(0, 20), words.slice(0, 3).join(" ")],
+    0,
+  );
+  const tailProbes = [
+    target.slice(-40),
+    target.slice(-20),
+    words.slice(-3).join(" "),
+    words.slice(-2).join(" "),
+  ];
+  let line = startLine === -1 ? findFrom(tailProbes, 0) : findFrom(tailProbes, startLine);
+  if (line === -1) line = startLine;
+  if (line === -1) return -1;
+
+  // Never open inside a fenced code block: jump to its closing fence.
+  let inFence = false;
+  let fenceEnd = -1;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (/^\s*```/.test(lines[i])) {
+      if (!inFence && i <= line) inFence = true;
+      else if (inFence) {
+        if (i >= line) {
+          fenceEnd = i;
+          break;
+        }
+        inFence = false;
+      }
+    }
+  }
+  if (fenceEnd !== -1) line = fenceEnd;
+
+  // Keep tables, wrapped paragraph lines and an item's indented lines whole.
+  const isTable = (l: string) => /^\s*\|/.test(l);
+  const startsBlock = (l: string) => /^\s*(?:[-+*]\s|\d+[.)]\s|#|>|```|\|)/.test(l);
+  if (isTable(lines[line])) {
+    while (line + 1 < lines.length && isTable(lines[line + 1])) line += 1;
+  } else {
+    while (
+      line + 1 < lines.length &&
+      lines[line + 1].trim() !== "" &&
+      (/^\s{2,}\S/.test(lines[line + 1]) || !startsBlock(lines[line + 1]))
+    ) {
+      line += 1;
+    }
+  }
+
+  let offset = 0;
+  for (let i = 0; i <= line; i += 1) offset += lines[i].length + 1;
+  return Math.min(offset - 1, content.length);
+}
+
 type InlineThread = {
   id: string;
   selectedText: string;
@@ -4665,6 +4750,25 @@ function MessageBody({
     selectedRangeRef.current = null;
   };
 
+  // Phones: the selection is usually widened by dragging its handles AFTER the
+  // finger lifts, which fires no touchend on the answer. Follow the selection
+  // itself so the question box always reflects what is actually highlighted.
+  const openInlineComposerRef = useRef(openInlineComposer);
+  openInlineComposerRef.current = openInlineComposer;
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia?.("(pointer: coarse)").matches) return;
+    let timer: number | undefined;
+    const onSelectionChange = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => openInlineComposerRef.current(), 350);
+    };
+    document.addEventListener("selectionchange", onSelectionChange);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("selectionchange", onSelectionChange);
+    };
+  }, []);
+
   const clearInlineSelection = () => {
     window.getSelection()?.removeAllRanges();
     selectedRangeRef.current = null;
@@ -4917,7 +5021,7 @@ function MessageBody({
         selectedText: thread.selectedText,
         thread,
         order,
-        position: displayContent.indexOf(thread.selectedText),
+        position: inlineAnchorAfterLine(displayContent, thread.selectedText),
       })),
       ...(inlineComposer
         ? [
@@ -4926,7 +5030,7 @@ function MessageBody({
               key: "active-composer",
               selectedText: inlineComposer.selectedText,
               order: inlineThreads.length,
-              position: displayContent.indexOf(inlineComposer.selectedText),
+              position: inlineAnchorAfterLine(displayContent, inlineComposer.selectedText),
             },
           ]
         : []),
@@ -4952,21 +5056,13 @@ function MessageBody({
         rendered.push(renderMd(displayContent.slice(cursor, position), `before-${item.key}`));
       }
 
+      // Everything anchored after the same line opens there, in order.
       const anchoredItems = [item];
-      while (
-        index + 1 < ordered.length &&
-        ordered[index + 1].position === position &&
-        ordered[index + 1].selectedText === item.selectedText
-      ) {
+      while (index + 1 < ordered.length && ordered[index + 1].position === position) {
         index += 1;
         anchoredItems.push(ordered[index]);
       }
 
-      rendered.push(
-        <mark key={`mark-${item.key}`} className="ai-inline-selection">
-          {displayContent.slice(position, position + item.selectedText.length)}
-        </mark>,
-      );
       anchoredItems.forEach((anchoredItem) => {
         if (anchoredItem.kind === "composer") {
           rendered.push(
@@ -5000,7 +5096,7 @@ function MessageBody({
           />,
         );
       });
-      cursor = position + item.selectedText.length;
+      cursor = position;
     }
 
     if (cursor < displayContent.length) {
@@ -5031,7 +5127,10 @@ function MessageBody({
       );
     }
 
-    if (inlineComposer && displayContent.indexOf(inlineComposer.selectedText) === -1) {
+    if (
+      inlineComposer &&
+      inlineAnchorAfterLine(displayContent, inlineComposer.selectedText) === -1
+    ) {
       rendered.push(
         <div key="unattached-inline-composer">{renderInlineComposerForm("inline")}</div>,
       );
