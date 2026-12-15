@@ -26,6 +26,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "@/components/ui/drawer";
+import { relatedPassages, type Range } from "@/lib/page-text-match";
 import {
   findFile,
   findQuote,
@@ -299,7 +300,7 @@ function ReaderBody({
           key={`${file.id}#${page.pdf}`}
           pdf={pdf}
           pageNumber={page.pdf}
-          quotes={page.quotes}
+          page={page}
           storedText={text?.text ?? ""}
         />
       ) : restoring && !showText ? (
@@ -381,14 +382,8 @@ function TextPage({
   text: PageText | null;
   bookPage: number | null;
 }) {
-  const range = useMemo(() => {
-    if (!text?.text) return null;
-    for (const quote of page.quotes) {
-      const found = findQuote(text.text, quote);
-      if (found) return found;
-    }
-    return null;
-  }, [text, page.quotes]);
+  const { ranges, exact } = useHighlights(text?.text ?? "", page);
+  const range = ranges[0] ?? null;
   const markRef = useRef<HTMLElement>(null);
   useEffect(() => {
     // Only brings the passage into view when it is off-screen, and never
@@ -433,32 +428,53 @@ function TextPage({
         </div>
         {paragraphs.map((p) => {
           const body = flat.slice(p.start, p.end);
-          if (!range || range.end <= p.start || range.start >= p.end) {
-            return <p key={p.start}>{body}</p>;
-          }
-          const from = Math.max(range.start, p.start) - p.start;
-          const to = Math.min(range.end, p.end) - p.start;
-          const first = !markPlaced;
-          markPlaced = true;
-          return (
-            <p key={p.start}>
-              {body.slice(0, from)}
-              <mark ref={first ? markRef : undefined} className="gd-hl">
+          const inside = ranges.filter((r) => r.end > p.start && r.start < p.end);
+          if (inside.length === 0) return <p key={p.start}>{body}</p>;
+          const pieces: ReactNode[] = [];
+          let at = 0;
+          for (const r of inside) {
+            const from = Math.max(r.start, p.start) - p.start;
+            const to = Math.min(r.end, p.end) - p.start;
+            if (from > at) pieces.push(body.slice(at, from));
+            const first = !markPlaced;
+            markPlaced = true;
+            pieces.push(
+              <mark key={from} ref={first ? markRef : undefined} className="gd-hl">
                 {body.slice(from, to)}
-              </mark>
-              {body.slice(to)}
-            </p>
-          );
+              </mark>,
+            );
+            at = to;
+          }
+          pieces.push(body.slice(at));
+          return <p key={p.start}>{pieces}</p>;
         })}
       </div>
       <p className="gd-reader-note">
         {range
-          ? "The text of this page from your file, with the passage the answer quoted."
+          ? exact
+            ? "The text of this page from your file, with the passage the answer quoted."
+            : "The text of this page from your file. Highlighted: the sentences the answer drew on."
           : "The text of this page from your file."}{" "}
         Figures and layout aren&apos;t stored. Open your PDF to see the page itself.
       </p>
     </>
   );
+}
+
+/**
+ * What to highlight on a page: the answer's exact quotes when they are on it
+ * (exact), otherwise up to three of the page's sentences that best match what
+ * the answer said from this page.
+ */
+function useHighlights(text: string, page: SourcePage): { ranges: Range[]; exact: boolean } {
+  return useMemo(() => {
+    if (!text) return { ranges: [], exact: false };
+    for (const quote of page.quotes) {
+      const found = findQuote(text, quote);
+      if (found) return { ranges: [found], exact: true };
+    }
+    return { ranges: relatedPassages(text, page.context), exact: false };
+  }, [text, page.quotes, page.context]);
 }
 
 function squash(text: string): string {
@@ -471,14 +487,22 @@ function squash(text: string): string {
 function PdfPage({
   pdf,
   pageNumber,
-  quotes,
+  page,
   storedText,
 }: {
   pdf: RenderablePdf;
   pageNumber: number;
-  quotes: string[];
+  page: SourcePage;
   storedText: string;
 }) {
+  // The answer's exact quotes when they are on the page; otherwise the
+  // page's own sentences that match what the answer said, found in the stored
+  // text and then located on the drawn page.
+  const { ranges, exact } = useHighlights(storedText, page);
+  const quotes = useMemo(
+    () => (exact ? page.quotes : ranges.map((r) => storedText.slice(r.start, r.end))),
+    [exact, page.quotes, ranges, storedText],
+  );
   const wrapRef = useRef<HTMLDivElement>(null);
   const [rects, setRects] = useState<HighlightRect[]>([]);
   const [status, setStatus] = useState<"drawing" | "ready" | "mismatch" | "error">("drawing");
@@ -503,7 +527,7 @@ function PdfPage({
         const render = renderPdfPage(pdf, pageNumber, canvas, width);
         cancel = render.cancel;
         const [found] = await Promise.all([
-          findQuoteOnPage(pdf, pageNumber, quotes, width),
+          findQuoteOnPage(pdf, pageNumber, quotes, width, !exact),
           render.done,
         ]);
         if (!live) return;
@@ -531,7 +555,7 @@ function PdfPage({
       live = false;
       cancel();
     };
-  }, [pdf, pageNumber, quotes, storedText]);
+  }, [pdf, pageNumber, quotes, storedText, exact]);
 
   return (
     <>
@@ -559,8 +583,10 @@ function PdfPage({
             : status === "mismatch"
               ? "This page doesn't match the text G&D has for this file. Check you opened the same book."
               : rects.length
-                ? "The page from your PDF, with the passage the answer quoted."
-                : "The page from your PDF. The quoted words weren't found on it exactly, so nothing is highlighted."}
+                ? exact
+                  ? "The page from your PDF, with the passage the answer quoted."
+                  : "The page from your PDF. Highlighted: the sentences the answer drew on."
+                : "The page from your PDF. Nothing on it clearly matches the answer's words, so nothing is highlighted."}
       </p>
     </>
   );

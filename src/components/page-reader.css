@@ -33,11 +33,25 @@
   line-height: 1.5;
   white-space: nowrap;
   cursor: pointer;
-  background: #1c1a18;
-  color: #d9d0c2;
+  /* Reads as a button, not a label: copper outline, icon, a lift on hover. */
+  background: color-mix(in srgb, var(--gd-accent) 14%, transparent);
+  color: var(--gd-accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gd-accent) 55%, transparent);
   transition:
     background-color 300ms var(--gd-ease),
-    color 300ms var(--gd-ease);
+    color 300ms var(--gd-ease),
+    transform 200ms var(--gd-ease);
+}
+.gd-page-chip-icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+.gd-page-chip:hover {
+  transform: translateY(-1px);
+}
+.gd-page-chip:active {
+  transform: translateY(0) scale(0.97);
 }
 /* A 44px hit area without a 44px-tall chip breaking the line of text. */
 .gd-page-chip::after {
@@ -130,17 +144,40 @@
   font-size: 14px;
   color: var(--gd-text-muted);
 }
-.gd-source-row .gd-page-chip {
+.gd-row-open {
   flex-shrink: 0;
-  padding: 7px 12px;
-  margin: 0;
-}
-.gd-source-row .gd-page-chip::after {
-  display: none;
-}
-.gd-source-row[aria-pressed="true"] .gd-page-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 12px 9px 14px;
+  border-radius: 999px;
   background: var(--gd-accent);
   color: var(--gd-on-accent);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.15) inset,
+    0 2px 6px rgb(0 0 0 / 0.35);
+  transition:
+    transform 200ms var(--gd-ease),
+    filter 200ms var(--gd-ease);
+}
+.gd-source-row:hover .gd-row-open {
+  filter: brightness(1.08);
+  transform: translateX(2px);
+}
+.gd-source-row:active .gd-row-open {
+  transform: scale(0.97);
+}
+.gd-source-row:hover {
+  border-color: color-mix(in srgb, var(--gd-accent) 50%, var(--gd-line));
+}
+@media (max-width: 420px) {
+  .gd-row-open {
+    padding: 8px 10px;
+    font-size: 13px;
+  }
 }
 .gd-answer-actions {
   display: flex;

@@ -3,7 +3,7 @@
 // pages - a practice set, or a Last Minute sheet.
 
 import { useNavigate } from "@tanstack/react-router";
-import { Loader2 } from "lucide-react";
+import { BookOpen, ChevronRight, Loader2 } from "lucide-react";
 import { memo, useState } from "react";
 import { toast } from "sonner";
 import { samePage, useActiveSourcePage, useOpenPageReader } from "@/components/page-reader";
@@ -45,6 +45,7 @@ export function PageChip({ pages, index }: { pages: SourcePage[]; index: number 
       aria-label={`Open ${chipLabel(page)} of ${displayTitle(page.doc)}`}
       onClick={() => open(pages, index)}
     >
+      <BookOpen className="gd-page-chip-icon" aria-hidden="true" />
       {chipLabel(page)}
     </button>
   );
@@ -149,12 +150,15 @@ export const AnswerSources = memo(function AnswerSources({
               {page.quotes[0] ? `“${shorten(page.quotes[0])}”` : `Page ${page.book ?? page.pdf}`}
             </span>
             <span className="gd-source-row-what">
-              {multiFile || !page.quotes[0]
-                ? displayTitle(page.doc)
-                : "Quoted in this answer · tap to read the page"}
+              {multiFile || !page.quotes[0] ? displayTitle(page.doc) : "Quoted in this answer"} ·{" "}
+              {chipLabel(page)}
             </span>
           </span>
-          <span className="gd-page-chip">{chipLabel(page)}</span>
+          <span className="gd-row-open" aria-hidden="true">
+            <BookOpen className="h-4 w-4" />
+            Show on page
+            <ChevronRight className="h-4 w-4" />
+          </span>
         </button>
       ))}
       <div className="gd-answer-actions">

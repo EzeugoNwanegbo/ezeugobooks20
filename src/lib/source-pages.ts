@@ -18,6 +18,12 @@ export type SourcePage = {
   book: number | null;
   /** The answer's quoted sentences from this page, used for the highlight. */
   quotes: string[];
+  /**
+   * What the answer said from this page: the paragraphs that cite it, or the
+   * whole answer when it only lists the page on its Source line. Used to find
+   * the matching sentences on the page when there is no exact quote.
+   */
+  context: string;
 };
 
 /** Href prefix the chat's markdown renderer turns into a page chip. */
@@ -53,7 +59,7 @@ export function sourcePagesFrom(markdown: string): SourcePage[] {
     const key = `${docKey(doc)}#${pdf}`;
     let page = byKey.get(key);
     if (!page) {
-      page = { doc: doc.trim(), pdf, book, quotes: [] };
+      page = { doc: doc.trim(), pdf, book, quotes: [], context: "" };
       byKey.set(key, page);
       pages.push(page);
     }
@@ -74,8 +80,20 @@ export function sourcePagesFrom(markdown: string): SourcePage[] {
     const doc = m[2]?.trim() || (docs.length === 1 ? docs[0]! : "");
     if (!doc) continue;
     add(doc, Number(m[3]), m[4] ? Number(m[4]) : null, m[1]?.trim());
+    const page = byKey.get(`${docKey(doc)}#${Number(m[3])}`)!;
+    const para = paragraphAt(markdown, m.index ?? 0);
+    if (!page.context.includes(para)) page.context += `${para}\n\n`;
   }
+  const whole = markdown.replace(SOURCE_LINE, "").trim();
+  for (const page of pages) page.context = page.context.trim() || whole;
   return pages;
+}
+
+// The blank-line-separated paragraph of `text` around offset `at`.
+function paragraphAt(text: string, at: number): string {
+  const start = text.lastIndexOf("\n\n", at);
+  const end = text.indexOf("\n\n", at);
+  return text.slice(start < 0 ? 0 : start + 2, end < 0 ? text.length : end).trim();
 }
 
 /**
