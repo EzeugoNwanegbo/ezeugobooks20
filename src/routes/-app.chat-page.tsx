@@ -5117,7 +5117,7 @@ function MessageBody({
             onClick={startEdit}
             title="Edit message"
             aria-label="Edit message"
-            className="order-2 mt-5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-100 transition-opacity hover:bg-pop/10 hover:text-pop focus-visible:opacity-100 sm:opacity-0 sm:group-hover/user:opacity-100"
+            className="order-2 mt-5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-100 transition-opacity hover:bg-pop/10 hover:text-pop focus-visible:opacity-100 sm:opacity-50 sm:group-hover/user:opacity-100"
           >
             <Pencil className="h-3.5 w-3.5" />
           </button>
