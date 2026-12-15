@@ -58,6 +58,7 @@ import { TimerPicker } from "@/components/timer-picker";
 import { chosenTimerSeconds, timerChoiceBlocker, useTimerChoice } from "@/lib/use-timer-choice";
 import {
   listChallenges,
+  socialEnabled,
   submitChallengeForSession,
   formatDuration as formatChallengeDuration,
   type ChallengeSummary,
@@ -366,6 +367,39 @@ async function awardRoadmapIfComplete(userId: string, planId: string) {
   if (topics.length > 0 && topics.every((topic) => topic.status === "mastered")) {
     recordRoadmapCompletedOnce(userId, planId);
   }
+}
+
+// Points a student from solo practice to Battle Royale, where the same kind of
+// questions are played against a friend. Shown under "Start practice" and on
+// every finished-set screen (with the score as the hook). Hidden for guests,
+// before the social layer is on, and on sets that already are a battle.
+function BattleSuggestion({ score }: { score?: number | null }) {
+  const { user } = useAuth();
+  if (!socialEnabled(user)) return null;
+  const finished = typeof score === "number";
+  return (
+    <div className="flex items-center gap-3 rounded-2xl border border-border bg-background/40 p-3 text-left sm:p-4">
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-pop/10 text-pop">
+        <Swords className="h-4 w-4" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="text-sm font-semibold">
+          {finished ? `You scored ${score}%. Can a friend beat it?` : "Prefer a challenge?"}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {finished
+            ? "Challenge them on the same material in Battle Royale."
+            : "Battle a friend on this material in Battle Royale."}
+        </p>
+      </div>
+      <Link
+        to="/app/battle-royale"
+        className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl border border-pop/40 px-3 text-sm font-semibold text-pop transition-colors hover:bg-pop/10"
+      >
+        Battle
+      </Link>
+    </div>
+  );
 }
 
 export function PracticePage() {
@@ -1124,6 +1158,9 @@ function ConfigView({ planId }: { planId: string }) {
                           ? "Start new practice"
                           : "Start practice"}
                   </button>
+                  <div className="mt-3">
+                    <BattleSuggestion />
+                  </div>
                 </>
               ) : (
                 <div className="rounded-xl border border-dashed border-border py-10 text-center text-sm text-muted-foreground">
@@ -2021,6 +2058,11 @@ function SessionView({
                 <div className="text-sm font-semibold">Flash cards complete</div>
                 <div className="mt-1 font-display text-4xl font-light">{fcResult}%</div>
                 <p className="mt-1 text-sm text-muted-foreground">marked “got it”</p>
+                {!challengeId && (
+                  <div className="mt-4">
+                    <BattleSuggestion score={fcResult} />
+                  </div>
+                )}
                 <button
                   onClick={backToTopics}
                   className="btn-pop mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold"
@@ -2069,6 +2111,7 @@ function SessionView({
                     {/* Above the coach notes on purpose: on a challenge, "who
                         won" is the first thing the student is looking for. */}
                     {challengeResult && <ChallengeResultCard summary={challengeResult} />}
+                    {!challengeId && <BattleSuggestion score={scorePercentage} />}
 
                     {review?.coaching ? (
                       <div className="rounded-2xl border border-pop/20 bg-pop/5 p-4">
@@ -2308,6 +2351,11 @@ function SessionView({
                         <p className="mt-1 text-sm text-muted-foreground">
                           {correctCount}/{totalQuestions} correct · {formatDuration(elapsedSec)}
                         </p>
+                        {!challengeId && (
+                          <div className="mt-4">
+                            <BattleSuggestion score={scorePercentage} />
+                          </div>
+                        )}
                         <button
                           onClick={backToTopics}
                           className="btn-pop mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold"
