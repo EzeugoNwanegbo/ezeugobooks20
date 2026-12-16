@@ -59,7 +59,7 @@ import {
   Pencil,
 } from "lucide-react";
 import { displayTitle } from "@/lib/source-pages";
-import { FindTextbookDialog } from "@/components/find-textbook-dialog";
+import { TextbookSearch } from "@/components/textbook-search";
 import {
   addSharedTextbook,
   sharedMatchFor,
@@ -164,13 +164,30 @@ async function upsertChunkBatch(rows: ChunkRow[], attempt = 0): Promise<string |
  * Write every chunk of one document. Reports how many landed and the first
  * failure, so the caller can mark the document honestly instead of guessing.
  */
+function formatEta(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.round(seconds / 60);
+  return minutes === 1 ? "1 min" : `${minutes} min`;
+}
+
 async function writeAllChunks(
   rows: ChunkRow[],
+  onProgress?: (saved: number, total: number) => void,
 ): Promise<{ written: number; error: string | null }> {
   const batches: ChunkRow[][] = [];
   for (let i = 0; i < rows.length; i += CHUNK_BATCH) batches.push(rows.slice(i, i + CHUNK_BATCH));
 
-  const results = await Promise.all(batches.map((batch) => upsertChunkBatch(batch)));
+  let landed = 0;
+  onProgress?.(0, rows.length);
+  const results = await Promise.all(
+    batches.map((batch) =>
+      upsertChunkBatch(batch).then((result) => {
+        landed += batch.length;
+        onProgress?.(landed, rows.length);
+        return result;
+      }),
+    ),
+  );
 
   let written = 0;
   let error: string | null = null;
@@ -293,14 +310,39 @@ export function LibraryPage() {
   const [sharedStatus, setSharedStatus] = useState<Record<string, string>>({});
   const [query, setQuery] = useState("");
   const [uploading, setUploading] = useState(false);
-  const [findOpen, setFindOpen] = useState(false);
   const [progress, setProgress] = useState<string>("");
   // Determinate progress for the upload bar: percent + a "page 12 of 230"
   // style count. Null percent renders the bar as an indeterminate pulse for
   // stages with no measurable progress (engine load, embedding, saving).
-  const [uploadBar, setUploadBar] = useState<{ percent: number | null; label: string } | null>(
-    null,
-  );
+  const [uploadBar, setUploadBarState] = useState<{
+    percent: number | null;
+    label: string;
+    /** Seconds left in this stage, once there is enough progress to judge. */
+    eta?: number | null;
+  } | null>(null);
+  // Every progress update goes through here so the bar can say how long is
+  // left: a stage's start time is remembered by its label (numbers ignored),
+  // and the time so far is scaled by the share still to do.
+  const barStageRef = useRef<{ key: string; start: number } | null>(null);
+  const setUploadBar = (bar: { percent: number | null; label: string } | null) => {
+    if (!bar) {
+      barStageRef.current = null;
+      setUploadBarState(null);
+      return;
+    }
+    const key = bar.label.replace(/\d+/g, "#");
+    const now = performance.now();
+    if (!barStageRef.current || barStageRef.current.key !== key) {
+      barStageRef.current = { key, start: now };
+    }
+    let eta: number | null = null;
+    if (bar.percent != null && bar.percent >= 3 && bar.percent < 100) {
+      const elapsed = (now - barStageRef.current.start) / 1000;
+      if (elapsed >= 2)
+        eta = Math.max(1, Math.round((elapsed * (100 - bar.percent)) / bar.percent));
+    }
+    setUploadBarState({ ...bar, eta });
+  };
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({});
   const [serverOcr, setServerOcr] = useState<Record<string, ServerOcrEntry>>({});
   const [pendingBatchState, setPendingBatch] = useState<ProcessedFile[] | null>(null);
@@ -324,6 +366,44 @@ export function LibraryPage() {
   // ("all" | "__none" | a folder id). Replaces the old per-folder accordion
   // as the way documents are scoped on screen.
   const [activeFolder, setActiveFolder] = useState<string>("all");
+
+  // "Save to": the folder new uploads (and added textbooks) go into. Chosen
+  // before or during an upload - saving reads it when it starts, through the
+  // refs, so a choice made while pages are still being read is honoured.
+  const [saveFolder, setSaveFolder] = useState<string>("__none");
+  const [saveFolderName, setSaveFolderName] = useState("");
+  const saveFolderRef = useRef(saveFolder);
+  const saveFolderNameRef = useRef(saveFolderName);
+  saveFolderRef.current = saveFolder;
+  saveFolderNameRef.current = saveFolderName;
+  // Opening a folder makes it the default destination.
+  useEffect(() => {
+    if (activeFolder !== "all" && activeFolder !== "__none") setSaveFolder(activeFolder);
+  }, [activeFolder]);
+  const pickerFolderId = () =>
+    saveFolder !== "__none" && saveFolder !== "__new" ? saveFolder : null;
+  // The folder id to save into right now, creating a new folder if asked.
+  const resolvePickerFolder = async (): Promise<string | null> => {
+    const choice = saveFolderRef.current;
+    if (choice === "__none") return null;
+    if (choice !== "__new") return choice;
+    const name = saveFolderNameRef.current.trim();
+    if (!name || !user) return null;
+    const existing = folders.find((f) => f.name.toLowerCase() === name.toLowerCase());
+    if (existing) return existing.id;
+    const { data, error } = await supabase
+      .from("folders")
+      .insert({ user_id: user.id, name })
+      .select("id")
+      .single();
+    if (error) {
+      toast.error(`Couldn't create "${name}" - saved without a folder.`);
+      return null;
+    }
+    setSaveFolder(data.id);
+    setSaveFolderName("");
+    return data.id;
+  };
   const fileRef = useRef<HTMLInputElement>(null);
   // The daily upload allowance, shown as an earned expansion and enforced in
   // onUploadFiles. Counted in files, not in drops: a folder of ten spends ten.
@@ -1020,7 +1100,12 @@ export function LibraryPage() {
     // its ⋯ menu. While another save is still running, fall back to the popup
     // so this batch is not dropped.
     if (!saving) {
-      const folder = activeFolder !== "all" && activeFolder !== "__none" ? activeFolder : null;
+      // Marked as saving now, so the panel goes straight from reading to
+      // saving without flashing back to the empty dropzone in between.
+      setSaving(true);
+      setUploadBar({ percent: 0, label: "Saving to your library" });
+      const folder = await resolvePickerFolder();
+      setSaving(false);
       void confirmAssign(false, processed, folder);
       return;
     }
@@ -1270,7 +1355,15 @@ export function LibraryPage() {
           }));
 
           const tChunks = performance.now();
-          const write = await writeAllChunks(rows);
+          const write = await writeAllChunks(rows, (done, total) =>
+            setUploadBar({
+              percent: total ? Math.round((done / total) * 100) : 100,
+              label:
+                pendingBatch.length > 1
+                  ? `Saving "${displayTitle(item.fileName)}" to your library`
+                  : "Saving to your library",
+            }),
+          );
           mark(`chunk-insert(${write.written}/${rows.length})`, tChunks);
 
           if (write.error) {
@@ -1358,7 +1451,9 @@ export function LibraryPage() {
 
       if (savedCount > 0) {
         toast.success(
-          savedCount === 1 ? `Added "${readyNames[0]}"` : `Added ${savedCount} files`,
+          savedCount === 1
+            ? `Ready to use: "${displayTitle(readyNames[0]!)}"`
+            : `${savedCount} files ready to use`,
           // TEMP: show where the save time went. Remove with the timing code.
           {
             description: `${Math.round(performance.now() - t0)}ms - ${timings.join(", ")}${
@@ -1460,6 +1555,7 @@ export function LibraryPage() {
       toast.error(err instanceof Error ? err.message : "Save failed");
     } finally {
       setSaving(false);
+      setUploadBar(null);
     }
   };
 
@@ -1874,6 +1970,10 @@ export function LibraryPage() {
           </div>
         )}
 
+        {!isGuestUser(user) && (
+          <TextbookSearch folderId={pickerFolderId()} onAdded={() => void refresh()} />
+        )}
+
         {/* Upload dropzone */}
         <div
           role="button"
@@ -1899,7 +1999,7 @@ export function LibraryPage() {
             if (files.length) onUploadFiles(files);
           }}
           className={`gd-library-dropzone ${isEmptyLibrary ? "" : "is-populated"} block cursor-pointer rounded-2xl p-5 text-center transition-all duration-200 hover:border-pop/60 hover:bg-pop/[0.14] sm:p-8 ${
-            uploading ? "pointer-events-none opacity-70" : ""
+            uploading || saving ? "pointer-events-none opacity-70" : ""
           } ${isOnboarding && docs.length === 0 ? "ring-2 ring-pop ring-offset-4 ring-offset-background animate-pulse" : ""}`}
         >
           <input
@@ -1915,7 +2015,7 @@ export function LibraryPage() {
               if (files.length) onUploadFiles(files);
             }}
           />
-          {uploading ? (
+          {uploading || saving ? (
             <div className="mx-auto flex w-full max-w-sm flex-col items-center gap-2.5 text-sm">
               <div
                 className="h-2 w-full overflow-hidden rounded-full bg-pop/15"
@@ -1937,12 +2037,15 @@ export function LibraryPage() {
               {uploadBar?.percent != null && (
                 <span className="font-semibold tabular-nums text-foreground">
                   {uploadBar.label} · {uploadBar.percent}%
+                  {uploadBar.eta ? ` · about ${formatEta(uploadBar.eta)} left` : ""}
                 </span>
               )}
               <span className="text-muted-foreground">
                 {uploadBar?.percent == null && uploadBar?.label
                   ? uploadBar.label
-                  : progress || "Working..."}
+                  : saving
+                    ? "You can use it as soon as this finishes."
+                    : progress || "Working..."}
               </span>
             </div>
           ) : (
@@ -1968,23 +2071,39 @@ export function LibraryPage() {
           )}
         </div>
 
+        {/* Where uploads go. Outside the dropzone so it stays usable while a
+            file is processing: the choice is read when saving starts. */}
         {!isGuestUser(user) && (
-          <div className="flex justify-center">
-            <button
-              type="button"
-              onClick={() => setFindOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl border border-pop/40 bg-pop/10 px-4 py-2 text-sm font-semibold text-pop transition-colors hover:bg-pop/20"
+          <div className="gd-save-to">
+            <label htmlFor="gd-save-to-folder">
+              <Folder className="h-4 w-4 text-pop" aria-hidden="true" />
+              Save to
+            </label>
+            <select
+              id="gd-save-to-folder"
+              value={saveFolder}
+              onChange={(e) => setSaveFolder(e.target.value)}
             >
-              <Search className="h-4 w-4" aria-hidden="true" />
-              Find a textbook - no upload needed
-            </button>
+              <option value="__none">Uncategorised</option>
+              {folders.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+              <option value="__new">+ New folder…</option>
+            </select>
+            {saveFolder === "__new" && (
+              <input
+                autoFocus
+                value={saveFolderName}
+                onChange={(e) => setSaveFolderName(e.target.value)}
+                placeholder="New folder name"
+                aria-label="New folder name"
+                maxLength={60}
+              />
+            )}
           </div>
         )}
-        <FindTextbookDialog
-          open={findOpen}
-          onOpenChange={setFindOpen}
-          onAdded={() => void refresh()}
-        />
 
         {/* The daily allowance, phrased as what the student's rank has ADDED
             rather than what is being withheld. onUploadFiles enforces it. */}
@@ -2169,28 +2288,6 @@ export function LibraryPage() {
                 >
                   Delete folder
                 </button>
-              </div>
-            )}
-
-            {libraryBooks.length > 0 && !query.trim() && (
-              <div className="mb-4 rounded-2xl border border-border bg-surface p-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <BookUp className="h-4 w-4 text-pop" />
-                  <h3 className="text-sm font-semibold text-foreground">Built-in textbooks</h3>
-                  <span className="text-xs text-muted-foreground">
-                    already searchable — no upload needed
-                  </span>
-                </div>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {libraryBooks.map((b) => (
-                    <span
-                      key={b.id}
-                      className="rounded-full border border-border bg-background px-3 py-1 text-xs text-muted-foreground"
-                    >
-                      {b.title}
-                    </span>
-                  ))}
-                </div>
               </div>
             )}
 
