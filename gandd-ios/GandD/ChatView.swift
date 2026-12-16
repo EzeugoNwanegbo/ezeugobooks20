@@ -129,7 +129,6 @@ struct ChatView: View {
     @Environment(AppState.self) private var app
     @State private var model = ChatModel()
     @State private var draft = ""
-    @State private var showHistory = false
     @State private var showAttach = false
     @State private var toast: String?
     @State private var editingIndex: Int?
@@ -162,8 +161,10 @@ struct ChatView: View {
             .navigationBarTitleDisplayMode(model.messages.isEmpty ? .large : .inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { showHistory = true } label: { Image(systemName: "clock.arrow.circlepath") }
-                        .accessibilityLabel("History")
+                    Button { withAnimation(.snappy) { app.menuOpen = true } } label: {
+                        Image(systemName: "line.3.horizontal")
+                    }
+                    .accessibilityLabel("Menu and chat history")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -184,8 +185,18 @@ struct ChatView: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
-            .sheet(isPresented: $showHistory) {
-                HistorySheet { c in Task { await model.open(c) } }
+            .onChange(of: app.conversationToOpen) {
+                guard let c = app.conversationToOpen else { return }
+                app.conversationToOpen = nil
+                editingIndex = nil
+                draft = ""
+                Task { await model.open(c) }
+            }
+            .onChange(of: app.newChatRequests) {
+                model.newChat()
+                editingIndex = nil
+                draft = ""
+                inputFocused = true
             }
             .sheet(isPresented: $showAttach) {
                 AttachSheet(selected: $model.attached)
@@ -304,7 +315,7 @@ private struct EmptyChat: View {
     let name: String?
     var body: some View {
         VStack(spacing: 12) {
-            Image(systemName: "sparkles").font(.system(size: 40)).foregroundStyle(Theme.copper)
+            Image(systemName: "book.closed.fill").font(.system(size: 38)).foregroundStyle(Theme.copper)
             Text(name.map { "Hi \($0.split(separator: " ").first ?? ""), what are we studying?" } ?? "What are we studying?")
                 .font(.title3.weight(.semibold)).multilineTextAlignment(.center)
             Text("Answers come from your Library, with page references.")

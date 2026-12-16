@@ -10,6 +10,16 @@ final class AppState {
     var profile: Profile = [:]
     var errorMessage: String?
 
+    // Navigation shared by the tab bar and the side menu.
+    enum AppTab: Hashable { case ask, library, practice, friends, battle }
+    var tab: AppTab = .ask
+    var menuOpen = false
+    var showSettings = false
+    /// Set by the side menu; the Ask screen opens it and clears it.
+    var conversationToOpen: Conversation?
+    /// Bumped by the side menu's "New chat"; the Ask screen starts a new chat.
+    var newChatRequests = 0
+
     private let sb = Supabase.shared
     var userId: String? { sb.session?.user.id }
     var email: String? { sb.session?.user.email }

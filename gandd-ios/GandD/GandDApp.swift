@@ -22,13 +22,7 @@ struct RootView: View {
         Group {
             switch app.phase {
             case .loading:
-                ZStack {
-                    Theme.black.ignoresSafeArea()
-                    VStack(spacing: 20) {
-                        Image("BrandLogo").resizable().scaledToFit().frame(width: 150)
-                        ProgressView()
-                    }
-                }
+                TracingLoader()
             case .signedOut: AuthView()
             case .onboarding: OnboardingView()
             case .ready: MainTabs()
@@ -39,11 +33,36 @@ struct RootView: View {
 }
 
 struct MainTabs: View {
+    @Environment(AppState.self) private var app
+
     var body: some View {
-        TabView {
-            Tab("Ask", systemImage: "bubble.left.and.text.bubble.right") { ChatView() }
-            Tab("Library", systemImage: "books.vertical") { LibraryView() }
-            Tab("Settings", systemImage: "gearshape") { SettingsView() }
+        @Bindable var app = app
+        ZStack(alignment: .leading) {
+            TabView(selection: $app.tab) {
+                Tab("Ask", systemImage: "bubble.left.and.text.bubble.right", value: AppState.AppTab.ask) { ChatView() }
+                Tab("Library", systemImage: "books.vertical", value: AppState.AppTab.library) { LibraryView() }
+                Tab("Practice", systemImage: "checklist", value: AppState.AppTab.practice) {
+                    WebTab(title: "Practice questions", path: "app/practice")
+                }
+                Tab("Friends", systemImage: "person.badge.plus", value: AppState.AppTab.friends) {
+                    WebTab(title: "Add friends", path: "app/friends-add")
+                }
+                Tab("Battle", systemImage: "trophy", value: AppState.AppTab.battle) {
+                    WebTab(title: "Battle Royale", path: "app/battle-royale")
+                }
+            }
+
+            if app.menuOpen {
+                Color.black.opacity(0.5)
+                    .ignoresSafeArea()
+                    .onTapGesture { withAnimation(.snappy) { app.menuOpen = false } }
+                    .transition(.opacity)
+                SideMenu()
+                    .transition(.move(edge: .leading))
+            }
+        }
+        .sheet(isPresented: $app.showSettings) {
+            SettingsView(showsDone: true)
         }
     }
 }

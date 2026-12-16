@@ -16,12 +16,20 @@ struct AuthView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 28) {
-                VStack(spacing: 10) {
-                    Image("BrandLogo").resizable().scaledToFit().frame(width: 190)
-                    Text("Study smarter from your own material.")
-                        .font(.subheadline).foregroundStyle(Theme.muted)
+                VStack(spacing: 18) {
+                    BrandWordmark(width: 170)
+                    VStack(spacing: 6) {
+                        Text(isSignup ? "Create your account" : "Welcome back")
+                            .font(.title2.weight(.semibold))
+                            .foregroundStyle(Theme.bone)
+                        Text("Answers from your own textbooks, with the page they came from.")
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.muted)
+                            .multilineTextAlignment(.center)
+                    }
                 }
-                .padding(.top, 56)
+                .padding(.top, 64)
+                .padding(.bottom, 4)
 
                 VStack(spacing: 12) {
                     SignInWithAppleButton(isSignup ? .signUp : .signIn) { request in
@@ -36,7 +44,7 @@ struct AuthView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
                     Button { Task { await google() } } label: {
-                        Label(isSignup ? "Sign up with Google" : "Sign in with Google", systemImage: "globe")
+                        Label(isSignup ? "Sign up with Google" : "Continue with Google", systemImage: "g.circle.fill")
                     }
                     .buttonStyle(SecondaryButtonStyle())
                 }
@@ -56,7 +64,7 @@ struct AuthView: View {
                         .textContentType(isSignup ? .newPassword : .password)
                         .padding(14).background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
                     Button { Task { await emailAuth() } } label: {
-                        if busy { ProgressView().tint(Theme.onCopper) } else { Text(isSignup ? "Create account" : "Sign in") }
+                        Text(isSignup ? "Create account" : "Sign in")
                     }
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(busy)
@@ -77,7 +85,21 @@ struct AuthView: View {
             .padding(.bottom, 32)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Theme.black.ignoresSafeArea())
+        .background {
+            ZStack {
+                Theme.black
+                RadialGradient(colors: [Theme.copper.opacity(0.16), .clear],
+                               center: .top, startRadius: 0, endRadius: 420)
+            }
+            .ignoresSafeArea()
+        }
+        .overlay {
+            if busy {
+                TracingLoader(caption: isSignup ? "Creating your account" : "Signing you in")
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: busy)
     }
 
     private func emailAuth() async {
@@ -125,6 +147,8 @@ struct AuthView: View {
                 return
             }
             do {
+                busy = true
+                defer { busy = false }
                 _ = try await Supabase.shared.signInWithApple(idToken: token, nonce: nonce)
                 // Apple shares the name only on the first sign-in, so keep it.
                 let name = [cred.fullName?.givenName, cred.fullName?.familyName].compactMap { $0 }.joined(separator: " ")
@@ -144,6 +168,8 @@ struct AuthView: View {
         do {
             let url = Supabase.shared.googleAuthorizeURL(redirect: "gandd://auth")
             let callback = try await webAuth.start(url: url, scheme: "gandd")
+            busy = true
+            defer { busy = false }
             _ = try await Supabase.shared.completeOAuth(callback: callback)
             await app.signedIn()
         } catch {

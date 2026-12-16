@@ -6,6 +6,9 @@ struct SettingsView: View {
     @State private var confirmDelete = false
     @State private var deleting = false
     @State private var error: String?
+    /// True when opened from the side menu as a sheet.
+    var showsDone = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
@@ -25,7 +28,7 @@ struct SettingsView: View {
                 Section("Studies") {
                     row("University", app.profile.text("university"))
                     row("Year", app.profile.text("year"))
-                    row("Exam style", app.profile.text("exam_format"))
+                    row("WhatsApp", app.profile.text("phone"))
                     row("Answer style", app.profile.text("preferred_mode"))
                 }
 
@@ -61,6 +64,11 @@ struct SettingsView: View {
                 if let error { Section { Text(error).foregroundStyle(.red) } }
             }
             .navigationTitle("Settings")
+            .toolbar {
+                if showsDone {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                }
+            }
             .confirmationDialog("Sign out of G&D?", isPresented: $confirmSignOut, titleVisibility: .visible) {
                 Button("Sign out", role: .destructive) { Task { await app.signOut() } }
             }
