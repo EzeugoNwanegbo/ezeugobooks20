@@ -4862,7 +4862,7 @@ function MessageBody({
         className={
           placement === "floating"
             ? "ai-inline-composer fixed z-50 hidden w-[320px] flex-col gap-1.5 rounded-xl border border-border/70 bg-background/95 p-2 shadow-[0_18px_50px_rgba(0,0,0,0.16)] backdrop-blur-xl md:flex"
-            : "ai-inline-composer my-3 flex max-h-[42dvh] w-full flex-col gap-1.5 rounded-2xl border border-border/70 bg-background/95 p-2 shadow-[0_12px_34px_rgba(0,0,0,0.14)] backdrop-blur-xl md:hidden"
+            : "ai-inline-composer my-3 flex max-h-[42dvh] w-full flex-col gap-1.5 rounded-2xl border border-border/70 bg-background/95 p-2 shadow-[0_12px_34px_rgba(0,0,0,0.14)] backdrop-blur-xl md:max-w-xl"
         }
       >
         <div className="max-h-16 overflow-y-auto border-b border-border/50 px-2 py-1 text-[11px] italic leading-normal text-muted-foreground select-none">
@@ -4893,7 +4893,12 @@ function MessageBody({
             <Scissors className="h-3.5 w-3.5" />
           </button>
           <input
-            autoFocus={placement === "floating"}
+            // Ready to type on a laptop; on a phone the keyboard waits for a tap
+            // so it does not cover the line the student just picked.
+            autoFocus={
+              placement === "floating" ||
+              (typeof window !== "undefined" && !window.matchMedia?.("(pointer: coarse)").matches)
+            }
             value={inlineInput}
             onChange={(event) => setInlineInput(event.target.value)}
             placeholder="Ask about this..."
@@ -5335,68 +5340,6 @@ function MessageBody({
               </div>
             ) : null}
           </div>
-        )}
-        {inlineComposer && (
-          <form
-            ref={inlineComposerRef}
-            onSubmit={submitInlinePrompt}
-            style={{ top: inlineComposer.top, left: inlineComposer.left }}
-            className="ai-inline-composer fixed z-50 hidden w-[320px] flex-col gap-1.5 rounded-xl border border-border/70 bg-background/95 p-2 shadow-[0_18px_50px_rgba(0,0,0,0.16)] backdrop-blur-xl md:flex"
-          >
-            <div className="text-[11px] text-muted-foreground px-2 py-1 max-h-16 overflow-y-auto border-b border-border/50 italic select-none leading-normal">
-              "{inlineComposer.selectedText.replace(/—/g, " - ")}"
-            </div>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                title="Copy selection"
-                aria-label="Copy selection"
-                onPointerDown={(event) => event.preventDefault()}
-                onClick={() => void copyInlineSelection()}
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
-              >
-                <Copy className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                title={
-                  inlineComposer.canCut ? "Cut selection" : "Cut is only available in editable text"
-                }
-                aria-label="Cut selection"
-                onPointerDown={(event) => event.preventDefault()}
-                onClick={cutInlineSelection}
-                disabled={!inlineComposer.canCut}
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground disabled:cursor-not-allowed disabled:opacity-35"
-              >
-                <Scissors className="h-3.5 w-3.5" />
-              </button>
-              <input
-                autoFocus
-                value={inlineInput}
-                onChange={(event) => setInlineInput(event.target.value)}
-                placeholder="Ask about this..."
-                className="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 text-sm text-foreground outline-none placeholder:text-muted-foreground"
-              />
-              <button
-                type="submit"
-                title="Send inline question"
-                aria-label="Send inline question"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-45"
-                disabled={!inlineInput.trim()}
-              >
-                <Send className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                title="Dismiss"
-                aria-label="Dismiss"
-                onClick={closeInlineComposer}
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </form>
         )}
         {sourcePages.length > 0 && <AnswerSources pages={sourcePages} profile={profile} />}
         {displayContent && !streaming && (

@@ -397,7 +397,7 @@ function curriculumRule(p: Profile, usingWebCurriculum: boolean): string {
   if (usingWebCurriculum) {
     return `Curriculum/syllabus: not provided; the student does not have one.
 - Use the WEB CURRICULUM GUIDANCE supplied in the user message to structure the lesson.
-- Clearly say this is a web-guided outline, not the student's official school syllabus.
+- Do not add notes about the syllabus or about this guidance coming from the web.
 - Do not list website URLs in the answer body; the app will show clickable source icons separately.`;
   }
 
@@ -407,10 +407,11 @@ function curriculumRule(p: Profile, usingWebCurriculum: boolean): string {
 - Do not repeat the curriculum question unless the student asks for school-specific planning.`;
   }
 
-  return `Curriculum/syllabus: not provided yet.
-- Start by briefly asking which curriculum or syllabus the student is using.
-- Tell them that if they do not have one, they can say "I don't have one" and G&D will use web curriculum guidance.
-- Still answer the immediate question, but mark curriculum-specific priorities as provisional.`;
+  // The owner's call (2026-12-16): no "Quick note: I don't have your syllabus
+  // yet" on answers. Students found it noise; answer the question.
+  return `Curriculum/syllabus: not provided.
+- Use broad course-level learning priorities and exam-relevant structure.
+- Never mention the syllabus or curriculum, never ask for one, and never add a note that it is missing.`;
 }
 
 function questionNeedsWebCurriculumGuidance(
