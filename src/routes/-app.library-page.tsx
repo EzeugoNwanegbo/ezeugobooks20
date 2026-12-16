@@ -1,4 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent } from "react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
@@ -2258,7 +2266,6 @@ function DocumentCard({
   /** Submission status if this doc was already offered to the library. */
   shareStatus?: string;
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
   const meta = [folderName, doc.page_count ? `${doc.page_count} pages` : null]
     .filter(Boolean)
     .join(" · ");
@@ -2283,76 +2290,65 @@ function DocumentCard({
           ? "Ready to study"
           : "Indexed";
   return (
-    <div className="gd-document-card group relative flex flex-col gap-4 rounded-2xl border border-border bg-surface p-4 transition-transform duration-150 hover:-translate-y-0.5 hover:shadow-lg">
+    <div className="gd-document-card group relative flex flex-col gap-4 rounded-2xl border border-border bg-surface p-4 transition-transform duration-150 [@media(hover:hover)]:hover:-translate-y-0.5 [@media(hover:hover)]:hover:shadow-lg">
       <div className="flex items-start justify-between gap-2">
         <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-pop/10 text-pop">
           <FileText className="h-5 w-5" />
         </div>
-        <div className="relative shrink-0">
-          <button
-            onClick={() => setMenuOpen((v) => !v)}
-            className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-surface-elevated hover:text-foreground"
-            aria-label="Document actions"
-            aria-expanded={menuOpen}
+        {/* A portalled menu: the card lifts on hover (a transform), which used
+            to trap an inline menu under the next card, make it jump on touch,
+            and shrink its tap-outside layer to the card itself. */}
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <button
+              className="shrink-0 rounded-lg p-2 text-muted-foreground transition-colors hover:bg-surface-elevated hover:text-foreground data-[state=open]:bg-surface-elevated data-[state=open]:text-foreground"
+              aria-label="Document actions"
+            >
+              <MoreVertical className="h-4 w-4" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            sideOffset={6}
+            collisionPadding={12}
+            className="w-56 max-h-[min(70vh,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto rounded-xl p-1"
           >
-            <MoreVertical className="h-4 w-4" />
-          </button>
-          {menuOpen && (
-            <>
-              <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} />
-              <div className="absolute right-0 top-full z-20 mt-1 w-52 overflow-hidden rounded-xl border border-border bg-surface shadow-lg">
-                <button
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onRename(doc);
-                  }}
-                  className="flex min-h-11 w-full items-center gap-2 border-b border-border px-3 py-2 text-left text-sm hover:bg-surface-elevated"
+            <DropdownMenuItem className="min-h-10 gap-2" onSelect={() => onRename(doc)}>
+              <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
+              Rename
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Move to
+            </DropdownMenuLabel>
+            {doc.folder_id !== null && (
+              <DropdownMenuItem className="min-h-10 gap-2" onSelect={() => onMove(doc.id, null)}>
+                <Folder className="h-3.5 w-3.5 text-muted-foreground" />
+                Uncategorised
+              </DropdownMenuItem>
+            )}
+            {allFolders
+              .filter((f) => f.id !== doc.folder_id)
+              .map((f) => (
+                <DropdownMenuItem
+                  key={f.id}
+                  className="min-h-10 gap-2"
+                  onSelect={() => onMove(doc.id, f.id)}
                 >
-                  <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
-                  Rename
-                </button>
-                <div className="border-b border-border px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Move to
-                </div>
-                <button
-                  onClick={() => {
-                    onMove(doc.id, null);
-                    setMenuOpen(false);
-                  }}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-surface-elevated"
-                >
-                  <Folder className="h-3.5 w-3.5 text-muted-foreground" />
-                  Uncategorised
-                </button>
-                {allFolders
-                  .filter((f) => f.id !== doc.folder_id)
-                  .map((f) => (
-                    <button
-                      key={f.id}
-                      onClick={() => {
-                        onMove(doc.id, f.id);
-                        setMenuOpen(false);
-                      }}
-                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-surface-elevated"
-                    >
-                      <Folder className="h-3.5 w-3.5 text-pop" />
-                      {f.name}
-                    </button>
-                  ))}
-                <button
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onDelete(doc);
-                  }}
-                  className="flex w-full items-center gap-2 border-t border-border px-3 py-2 text-left text-sm text-destructive hover:bg-destructive/10"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Delete
-                </button>
-              </div>
-            </>
-          )}
-        </div>
+                  <Folder className="h-3.5 w-3.5 text-pop" />
+                  <span className="truncate">{f.name}</span>
+                </DropdownMenuItem>
+              ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              className="min-h-10 gap-2 text-destructive focus:bg-destructive/10 focus:text-destructive"
+              onSelect={() => onDelete(doc)}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Delete
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
       <div className="min-w-0">
