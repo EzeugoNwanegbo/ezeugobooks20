@@ -1925,23 +1925,6 @@ export function LibraryPage() {
                   />
                 </div>
               )}
-              <button
-                type="button"
-                onClick={createFolder}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-sm font-medium text-foreground transition-colors hover:border-pop/40 hover:text-pop"
-              >
-                <FolderPlus className="h-4 w-4" />
-                New folder
-              </button>
-              <button
-                type="button"
-                onClick={openFilePicker}
-                disabled={uploading}
-                className="btn-pop inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed"
-              >
-                <Upload className="h-4 w-4" />
-                Upload
-              </button>
             </>
           }
         />
@@ -1998,7 +1981,8 @@ export function LibraryPage() {
             const files = Array.from(e.dataTransfer.files ?? []);
             if (files.length) onUploadFiles(files);
           }}
-          className={`gd-library-dropzone ${isEmptyLibrary ? "" : "is-populated"} block cursor-pointer rounded-2xl p-5 text-center transition-all duration-200 hover:border-pop/60 hover:bg-pop/[0.14] sm:p-8 ${
+          aria-label="Upload a file: drop it here or press to choose"
+          className={`gd-library-dropzone gd-dropzone-clean block cursor-pointer rounded-2xl px-5 py-8 text-center transition-all duration-200 hover:border-pop/60 hover:bg-pop/[0.14] sm:py-10 ${
             uploading || saving ? "pointer-events-none opacity-70" : ""
           } ${isOnboarding && docs.length === 0 ? "ring-2 ring-pop ring-offset-4 ring-offset-background animate-pulse" : ""}`}
         >
@@ -2050,22 +2034,25 @@ export function LibraryPage() {
             </div>
           ) : (
             <div className="gd-upload-prompt flex flex-col items-center gap-3">
-              <div className="gd-upload-icon flex h-12 w-12 items-center justify-center rounded-xl bg-pop/12 text-pop sm:h-14 sm:w-14">
-                <Upload className="h-6 w-6 sm:h-7 sm:w-7" />
+              <div className="gd-upload-icon flex h-14 w-14 items-center justify-center rounded-2xl bg-pop/12 text-pop">
+                <Upload className="h-7 w-7" aria-hidden="true" />
               </div>
               <div>
-                <div className="gd-upload-title text-base font-semibold text-foreground sm:text-lg">
+                <div className="gd-upload-title text-lg font-semibold text-foreground">
                   {isOnboarding && docs.length === 0
-                    ? "Tap here to upload your first file"
-                    : showIntro
-                      ? "Drag files here, or click to browse"
-                      : "Add to your library"}
+                    ? "Upload your first file here"
+                    : "Upload your own file here"}
                 </div>
-                {(showIntro || !isEmptyLibrary) && (
-                  <div className="mt-1 text-xs leading-relaxed text-muted-foreground sm:text-sm">
-                    PDF, Word, slides, text, or images · drop files here or browse
-                  </div>
-                )}
+                <div className="mt-1 text-sm text-muted-foreground">
+                  Drag and drop, or tap to choose from your device
+                </div>
+              </div>
+              <span className="gd-upload-cta btn-pop inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold">
+                <Upload className="h-4 w-4" aria-hidden="true" />
+                Choose file
+              </span>
+              <div className="text-xs text-muted-foreground">
+                PDF · Word · PowerPoint · notes · photos
               </div>
             </div>
           )}
@@ -2270,6 +2257,14 @@ export function LibraryPage() {
                   <span className="tabular-nums opacity-70">{(grouped.__none || []).length}</span>
                 </button>
               )}
+              <button
+                type="button"
+                onClick={createFolder}
+                className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-pop/40 hover:text-pop"
+              >
+                <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                New folder
+              </button>
             </div>
 
             {activeFolderObj && (

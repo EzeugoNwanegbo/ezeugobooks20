@@ -381,3 +381,15 @@
 .gd-save-to select {
   max-width: 220px;
 }
+
+/* ── Library: one clean, centred upload area (2026-12-16) ───────────── */
+.gd-library-dropzone.gd-dropzone-clean {
+  border-width: 2px;
+  border-style: dashed;
+}
+.gd-dropzone-clean .gd-upload-cta {
+  pointer-events: none; /* the whole area is the button */
+}
+.gd-dropzone-clean:hover .gd-upload-cta {
+  transform: translateY(-1px);
+}
