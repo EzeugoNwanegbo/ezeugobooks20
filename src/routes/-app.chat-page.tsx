@@ -1042,6 +1042,15 @@ export function ChatPage() {
   const transcriptRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // Fit the box to its text whenever the text changes - typing, but also a
+  // send clearing it, a suggestion filling it, or a draft being restored.
+  // Sizing only on input left a tall empty box after every long message.
+  useLayoutEffect(() => {
+    const t = textareaRef.current;
+    if (!t) return;
+    t.style.height = "auto";
+    t.style.height = `${Math.min(t.scrollHeight, 200)}px`;
+  }, [input]);
   // "The next time messages land, JUMP to the bottom instead of animating."
   // Armed on mount and on every conversation switch; consumed once messages
   // actually exist, so a slow fetch still gets the jump rather than the slide.
@@ -4548,6 +4557,13 @@ function MessageBody({
   const [isEditing, setIsEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(msg.content);
   const editTextareaRef = useRef<HTMLTextAreaElement>(null);
+  // Open the edit box at the size of the message being edited, not one line.
+  useLayoutEffect(() => {
+    const t = editTextareaRef.current;
+    if (!t) return;
+    t.style.height = "auto";
+    t.style.height = `${Math.min(t.scrollHeight, 240)}px`;
+  }, [editDraft, isEditing]);
   const [inlineThreads, setInlineThreads] = useState<InlineThread[]>([]);
   const [inlineComposer, setInlineComposer] = useState<InlineComposerState | null>(null);
   const [inlineInput, setInlineInput] = useState("");
