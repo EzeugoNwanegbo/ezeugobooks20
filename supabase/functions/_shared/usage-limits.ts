@@ -26,6 +26,16 @@ export async function verifiedUser(auth: string | null): Promise<string> {
   return data.user.id;
 }
 
+/** How many files the student has in their library (own uploads and added textbooks). */
+export async function userDocumentCount(user: string): Promise<number> {
+  const { count, error } = await adminClient()
+    .from("documents")
+    .select("id", { count: "exact", head: true })
+    .eq("user_id", user);
+  if (error) throw error;
+  return count ?? 0;
+}
+
 export async function chargeAiCredits(auth: string | null, action: string, cost: number) {
   const user = await verifiedUser(auth);
   return chargeAiCreditsFor(user, action, cost);

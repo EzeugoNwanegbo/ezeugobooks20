@@ -5,6 +5,8 @@ import {
   chargeAiCredits,
   chargeAiCreditsFor,
   refundAiCredits,
+  userDocumentCount,
+  verifiedUser,
 } from "../_shared/usage-limits.ts";
 // G&D - chat edge function
 //
@@ -1865,6 +1867,35 @@ function progressStreamResponse({
   });
 }
 
+/**
+ * The reply for a student whose library is empty, streamed in the same shape
+ * as a model answer so every client (web, Android, iPhone) shows it as one.
+ */
+function emptyLibraryNudge(p: Profile): Response {
+  const first = (p.name ?? "").trim().split(/\s+/)[0];
+  const text =
+    `Hey${first ? ` ${first}` : ""}, I'm built to help you get answers from files too big to read through yourself, like whole textbooks, lecture notes and past papers.\n\n` +
+    `Upload one to your Library first, or search for your textbook there (many are ready with no upload needed). Then ask me again and I'll answer from it, with the page it came from.`;
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(
+        encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`),
+      );
+      controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+      controller.close();
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      ...corsHeaders,
+      "Content-Type": "text/event-stream",
+      "X-Medai-Model": "empty-library-nudge",
+      "X-Medai-Source": "general",
+    },
+  });
+}
+
 // ─── Main handler ─────────────────────────────────────────────────────────────
 
 /**
@@ -2128,6 +2159,26 @@ Deno.serve(async (req: Request) => {
         status: 500,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
+    }
+
+    // A student with nothing in their library gets a friendly nudge instead of
+    // an answer (the owner's call, 2026-12-17): G&D's job is answering from
+    // files too big to read yourself, so it asks for one first. Instant, no
+    // AI call and no credit spent. Greetings still get a normal reply.
+    if (
+      !candidateHasDocs &&
+      !body.forceWebSearch &&
+      body.mode !== "Visuals" &&
+      !isSmallTalk(lastUserMessage?.content ?? "")
+    ) {
+      let docCount = 1;
+      try {
+        docCount = await userDocumentCount(await verifiedUser(authHeaderRaw));
+      } catch (err) {
+        // Never block a question because this check failed: answer as usual.
+        console.error("library count failed:", err);
+      }
+      if (docCount === 0) return emptyLibraryNudge(body.profile);
     }
 
     // Charge before any AI provider is called, and after the config checks
