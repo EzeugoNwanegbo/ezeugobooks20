@@ -5249,7 +5249,9 @@ function MessageBody({
     }
 
     return (
-      <div className="group/user flex items-start gap-2">
+      // Right-aligned and only as wide as the message: a short question is a
+      // short bubble, not a bar across the whole screen.
+      <div className="group/user flex items-start justify-end gap-2">
         {canEdit && onEditUserMessage && (
           <button
             type="button"
@@ -5261,7 +5263,7 @@ function MessageBody({
             <Pencil className="h-3.5 w-3.5" />
           </button>
         )}
-        <div className="max-w-[760px] flex-1 rounded-2xl border border-border/60 bg-foreground/[0.02] px-4 py-3 text-[15px] leading-relaxed text-foreground break-words">
+        <div className="min-w-0 max-w-[min(760px,85%)] whitespace-pre-wrap rounded-2xl rounded-br-md border border-border/60 bg-foreground/[0.04] px-4 py-2.5 text-[15px] leading-relaxed text-foreground break-words">
           {msg.content}
         </div>
       </div>
