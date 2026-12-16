@@ -1,4 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
+import { COUNTRY_CODES, normalizePhone } from "@/lib/phone";
 import {
   setTextbookSharing,
   SHARE_BONUS_PER_DAY,
@@ -41,6 +42,10 @@ function OnboardingFlow() {
   // Step 0 - the two answers that actually change how G&D replies.
   const [name, setName] = useState("");
   const [course, setCourse] = useState("");
+  // Required: WhatsApp study updates (owner's call, 2026-12-16).
+  const [countryCode, setCountryCode] = useState("234");
+  const [phoneInput, setPhoneInput] = useState("");
+  const phone = normalizePhone(countryCode, phoneInput);
 
   // Step 1 - refinements, both optional.
   const [university, setUniversity] = useState("");
@@ -66,7 +71,7 @@ function OnboardingFlow() {
   const next = () => setStep((s) => s + 1);
   const prev = () => setStep((s) => Math.max(s - 1, 0));
 
-  const canContinueStep0 = name.trim().length > 0 && course.trim().length > 0;
+  const canContinueStep0 = name.trim().length > 0 && course.trim().length > 0 && phone !== null;
 
   const finish = async () => {
     if (!user || saving) return;
@@ -86,7 +91,12 @@ function OnboardingFlow() {
         discipline: null,
         study_track: null,
         onboarded: true,
-      });
+        phone,
+        whatsapp_updates: true,
+        phone_updated_at: new Date().toISOString(),
+        // The generated types predate the phone columns (migration
+        // 20261216130000), so this object is checked by hand.
+      } as never);
       if (error) throw error;
       if (shareBooks) {
         const shareError = await setTextbookSharing(true);
@@ -248,7 +258,41 @@ function OnboardingFlow() {
                       This helps us tailor explanations and examples.
                     </p>
                   </div>
-                  <p className="gd-setup-required-note">Both fields are needed to get started.</p>
+                  <div className="gd-entry-field">
+                    <label htmlFor="gd-setup-phone">Phone number (WhatsApp)</label>
+                    <div className="gd-setup-phone">
+                      <select
+                        aria-label="Country code"
+                        value={countryCode}
+                        onChange={(e) => setCountryCode(e.target.value)}
+                      >
+                        {COUNTRY_CODES.map((c) => (
+                          <option key={c.code} value={c.code}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        id="gd-setup-phone"
+                        name="phone"
+                        type="tel"
+                        inputMode="tel"
+                        autoComplete="tel-national"
+                        required
+                        value={phoneInput}
+                        onChange={(e) => setPhoneInput(e.target.value)}
+                        placeholder="0803 123 4567"
+                        aria-invalid={phoneInput.trim() !== "" && phone === null}
+                        aria-describedby="gd-setup-phone-hint"
+                      />
+                    </div>
+                    <p id="gd-setup-phone-hint" className="gd-entry-field-hint">
+                      {phoneInput.trim() !== "" && phone === null
+                        ? "That doesn't look like a full phone number."
+                        : "G&D sends study tips and updates on WhatsApp. You can stop them anytime in Settings."}
+                    </p>
+                  </div>
+                  <p className="gd-setup-required-note">All three are needed to get started.</p>
                 </>
               )}
 

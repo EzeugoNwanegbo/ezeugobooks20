@@ -403,6 +403,15 @@ export function SettingsPage() {
             </div>
           </Section>
 
+          {profile?.whatsapp_updates !== undefined && (
+            <WhatsAppSection
+              phone={profile.phone ?? null}
+              on={Boolean(profile.whatsapp_updates)}
+              userId={profile.id}
+              onChanged={refreshProfile}
+            />
+          )}
+
           {profile?.share_textbooks !== undefined && (
             <ShareTextbooksSection
               on={Boolean(profile.share_textbooks)}
@@ -516,6 +525,65 @@ function Section({
       </div>
       <div className="mt-5 space-y-5">{children}</div>
     </section>
+  );
+}
+
+function WhatsAppSection({
+  phone,
+  on,
+  userId,
+  onChanged,
+}: {
+  phone: string | null;
+  on: boolean;
+  userId: string;
+  onChanged: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const toggle = async () => {
+    setBusy(true);
+    const { error } = await supabase
+      .from("user_profiles")
+      .update({ whatsapp_updates: !on } as never)
+      .eq("id", userId);
+    if (error) toast.error(error.message);
+    else {
+      await onChanged();
+      toast.success(on ? "WhatsApp updates are off." : "WhatsApp updates are on.");
+    }
+    setBusy(false);
+  };
+  return (
+    <Section
+      title="WhatsApp updates"
+      description={
+        phone ? `Study tips and updates sent to ${phone}.` : "Study tips and updates on WhatsApp."
+      }
+      icon={<MessageSquare className="h-4 w-4" />}
+    >
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        disabled={busy}
+        onClick={() => void toggle()}
+        className={`inline-flex items-center gap-3 rounded-xl border px-4 py-2.5 text-sm font-medium transition-colors disabled:opacity-60 ${
+          on
+            ? "border-pop/50 bg-pop/10 text-pop"
+            : "border-border text-muted-foreground hover:text-foreground"
+        }`}
+      >
+        <span
+          className={`relative h-5 w-9 rounded-full transition-colors ${on ? "bg-pop" : "bg-muted"}`}
+          aria-hidden="true"
+        >
+          <span
+            className={`absolute top-0.5 h-4 w-4 rounded-full bg-background transition-all ${on ? "left-[18px]" : "left-0.5"}`}
+          />
+        </span>
+        {on ? "Updates on" : "Updates off"}
+      </button>
+    </Section>
   );
 }
 
