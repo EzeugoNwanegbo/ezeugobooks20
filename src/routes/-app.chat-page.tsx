@@ -2015,7 +2015,10 @@ export function ChatPage() {
             query_embedding: queryEmbedding,
             match_document_ids: documentIds,
             // Wider first-pass net so the right material reaches the AI up front.
-            match_count: manuallySelected ? 30 : 24,
+            // 12 (16 when files are picked by hand) since 2026-12-16, down from
+            // 24/30: the answer model reads every excerpt before it writes, so
+            // a smaller, better set reaches the first word much sooner.
+            match_count: manuallySelected ? 16 : 12,
           })
           .abortSignal(controller.signal),
         manuallySelected
@@ -2025,7 +2028,7 @@ export function ChatPage() {
                 query_terms: terms,
                 query_embedding: queryEmbedding,
                 match_discipline: null,
-                match_count: 12,
+                match_count: 6,
               })
               .abortSignal(controller.signal),
       ]);

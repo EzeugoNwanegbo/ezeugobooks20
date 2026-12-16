@@ -171,7 +171,25 @@ function answerModel(mode: Mode): string {
 }
 
 // Keep the research prompt focused so the first streamed token arrives quickly.
-const MAX_DOC_CHARS_TOTAL = 120_000;
+// 60k since 2026-12-16 (was 120k): the model reads all of it before the first
+// word, and the website now sends its 12 best chunks rather than 24.
+const MAX_DOC_CHARS_TOTAL = 60_000;
+
+// A ceiling, not a target: each mode's own length rules in the prompt decide
+// how long an answer is. This only stops a runaway answer from costing the
+// student a minute. Detailed+ keeps the full allowance for its notes.
+function answerTokenCap(mode: Mode | undefined): number {
+  switch (mode) {
+    case "Simplified":
+      return 2000;
+    case "Storytelling":
+      return 2500;
+    case "Detailed":
+      return 4000;
+    default:
+      return 8192;
+  }
+}
 
 // ── Citation contract, shared by every stage so they cannot disagree ──────────
 // One Source line per document: an answer using pages 359 and 360 of the same
@@ -1060,6 +1078,7 @@ function callDeepSeekStream(
   systemPrompt: string,
   messages: ChatBody["messages"],
   timeoutMs: number,
+  maxTokens = 8192,
 ): Promise<Response> {
   return fetchWithTimeout(
     "https://api.deepseek.com/v1/chat/completions",
@@ -1072,7 +1091,7 @@ function callDeepSeekStream(
       body: JSON.stringify({
         model: Deno.env.get("DEEPSEEK_MODEL") || "deepseek-v4-pro",
         stream: true,
-        max_tokens: 8192,
+        max_tokens: maxTokens,
         // Higher than the research draft's 0.2: this text is read by the
         // student, so it needs some life, but notes stay structural.
         temperature: 0.4,
@@ -1926,6 +1945,7 @@ async function deepSeekNotesResponse({
   sources,
   timeoutMs,
   progress = [],
+  maxTokens,
 }: {
   apiKey: string;
   systemPrompt: string;
@@ -1934,10 +1954,11 @@ async function deepSeekNotesResponse({
   source: string;
   sources: WebSource[];
   timeoutMs: number;
+  maxTokens?: number;
   /** Timeline frames flushed ahead of the answer - see openAIRewriteResponse. */
   progress?: AnswerProgressEvent[];
 }): Promise<Response> {
-  const resp = await callDeepSeekStream(apiKey, systemPrompt, messages, timeoutMs);
+  const resp = await callDeepSeekStream(apiKey, systemPrompt, messages, timeoutMs, maxTokens);
 
   if (!resp.ok) {
     const text = await resp.text();
@@ -2463,6 +2484,7 @@ Now produce the final answer STRICTLY following the ${body.mode} mode rules in y
           source,
           sources: webSources,
           timeoutMs: DEEPSEEK_DOCUMENT_TIMEOUT_MS,
+          maxTokens: answerTokenCap(body.mode),
           progress: [...docProgress, WRITING_FRAME],
         });
       }
