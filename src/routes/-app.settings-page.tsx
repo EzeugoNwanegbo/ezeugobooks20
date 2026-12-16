@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import {
+  BookUp,
   Check,
   Copy,
   Flame,
@@ -19,6 +20,11 @@ import { RankSummary } from "@/components/rank-badge";
 import { uploadAllowance } from "@/lib/allowances";
 import { emptyGamificationStats, loadGamificationStats } from "@/lib/gamification";
 import { useAuth } from "@/lib/auth-context";
+import {
+  setTextbookSharing,
+  SHARE_BONUS_PER_DAY,
+  TEXTBOOK_MIN_PAGES,
+} from "@/lib/textbook-sharing";
 import { supabase } from "@/integrations/supabase/client";
 import { PERSONALIZATION_PROMPT } from "@/lib/personalization";
 import { studyLevelOptions } from "@/lib/study-levels";
@@ -397,6 +403,13 @@ export function SettingsPage() {
             </div>
           </Section>
 
+          {profile?.share_textbooks !== undefined && (
+            <ShareTextbooksSection
+              on={Boolean(profile.share_textbooks)}
+              onChanged={refreshProfile}
+            />
+          )}
+
           {/* ── Appearance + account: the app-level controls, kept out of the way
             of the study settings above. ── */}
           <section className="gd-study-panel gd-settings-section">
@@ -503,6 +516,54 @@ function Section({
       </div>
       <div className="mt-5 space-y-5">{children}</div>
     </section>
+  );
+}
+
+function ShareTextbooksSection({ on, onChanged }: { on: boolean; onChanged: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const toggle = async () => {
+    setBusy(true);
+    const error = await setTextbookSharing(!on);
+    if (error) toast.error(error);
+    else {
+      await onChanged();
+      toast.success(
+        on
+          ? "Sharing is off. Your bonus credits stop from tomorrow."
+          : `Sharing is on - +${SHARE_BONUS_PER_DAY} AI credits every day. Thank you!`,
+      );
+    }
+    setBusy(false);
+  };
+  return (
+    <Section
+      title="Share my textbooks"
+      description={`Textbooks you upload (${TEXTBOOK_MIN_PAGES}+ pages) become available to other G&D students, so they don't have to upload them. Never your notes, and nobody sees who shared. You get +${SHARE_BONUS_PER_DAY} AI credits every day while it's on.`}
+      icon={<BookUp className="h-4 w-4" />}
+    >
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        disabled={busy}
+        onClick={() => void toggle()}
+        className={`inline-flex items-center gap-3 rounded-xl border px-4 py-2.5 text-sm font-medium transition-colors disabled:opacity-60 ${
+          on
+            ? "border-pop/50 bg-pop/10 text-pop"
+            : "border-border text-muted-foreground hover:text-foreground"
+        }`}
+      >
+        <span
+          className={`relative h-5 w-9 rounded-full transition-colors ${on ? "bg-pop" : "bg-muted"}`}
+          aria-hidden="true"
+        >
+          <span
+            className={`absolute top-0.5 h-4 w-4 rounded-full bg-background transition-all ${on ? "left-[18px]" : "left-0.5"}`}
+          />
+        </span>
+        {on ? `Sharing on · +${SHARE_BONUS_PER_DAY} credits a day` : "Sharing off"}
+      </button>
+    </Section>
   );
 }
 

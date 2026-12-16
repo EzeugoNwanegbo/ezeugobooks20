@@ -1,4 +1,9 @@
 import { Link, useNavigate } from "@tanstack/react-router";
+import {
+  setTextbookSharing,
+  SHARE_BONUS_PER_DAY,
+  TEXTBOOK_MIN_PAGES,
+} from "@/lib/textbook-sharing";
 import { ArrowLeft, ArrowRight, BookOpen, Check, CircleAlert } from "lucide-react";
 import { FounderStory } from "@/components/founder-story";
 import { LoadingDots } from "@/components/loading-dots";
@@ -40,6 +45,8 @@ function OnboardingFlow() {
   // Step 1 - refinements, both optional.
   const [university, setUniversity] = useState("");
   const [level, setLevel] = useState("");
+  // Textbook sharing: unticked, the student's own choice, with a reward.
+  const [shareBooks, setShareBooks] = useState(false);
 
   const totalSteps = 2;
 
@@ -81,6 +88,10 @@ function OnboardingFlow() {
         onboarded: true,
       });
       if (error) throw error;
+      if (shareBooks) {
+        const shareError = await setTextbookSharing(true);
+        if (shareError) console.warn("textbook sharing", shareError);
+      }
       await refreshProfile();
       toast.success("All set. Ask your first question.");
       navigate({ to: "/app/chat" });
@@ -277,6 +288,23 @@ function OnboardingFlow() {
                       You can leave these blank and start studying now.
                     </p>
                   </fieldset>
+                  <label className="gd-setup-share">
+                    <input
+                      type="checkbox"
+                      checked={shareBooks}
+                      disabled={saving}
+                      onChange={(e) => setShareBooks(e.target.checked)}
+                    />
+                    <span>
+                      <strong>
+                        Share the textbooks I upload and get +{SHARE_BONUS_PER_DAY} AI credits every
+                        day.
+                      </strong>{" "}
+                      Other students can then add the book without uploading it. Only books of{" "}
+                      {TEXTBOOK_MIN_PAGES}+ pages are shared, never your notes, and nobody sees who
+                      shared them. You can turn this off in Settings.
+                    </span>
+                  </label>
                 </>
               )}
 

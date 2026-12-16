@@ -723,3 +723,29 @@ html.gd-native-app .gd-entry-main {
     animation: none !important;
   }
 }
+
+/* Textbook sharing opt-in on the setup page. */
+.gd-setup-share {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin-top: 18px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: pointer;
+  text-align: left;
+}
+.gd-setup-share input {
+  margin-top: 3px;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  accent-color: #a58763;
+}
+.gd-setup-share strong {
+  font-weight: 600;
+}

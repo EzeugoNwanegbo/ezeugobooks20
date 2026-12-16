@@ -59,6 +59,13 @@ import {
   Pencil,
 } from "lucide-react";
 import { displayTitle } from "@/lib/source-pages";
+import { FindTextbookDialog } from "@/components/find-textbook-dialog";
+import {
+  addSharedTextbook,
+  sharedMatchFor,
+  shareMyTextbook,
+  textbookKey,
+} from "@/lib/textbook-sharing";
 import { LoadingDots } from "@/components/loading-dots";
 import "@/study-pages.css";
 
@@ -275,7 +282,7 @@ export function LibraryPage() {
   // No `profile` here on purpose: this page used to read profile.discipline to
   // decide which shared-library books a student was allowed to see. That
   // demarcation is gone, so the library needs nothing from the profile at all.
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const navigate = useNavigate();
   const [folders, setFolders] = useState<FolderRow[]>([]);
   const [docs, setDocs] = useState<DocRow[]>([]);
@@ -286,6 +293,7 @@ export function LibraryPage() {
   const [sharedStatus, setSharedStatus] = useState<Record<string, string>>({});
   const [query, setQuery] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
   const [progress, setProgress] = useState<string>("");
   // Determinate progress for the upload bar: percent + a "page 12 of 230"
   // style count. Null percent renders the bar as an indeterminate pulse for
@@ -862,8 +870,71 @@ export function LibraryPage() {
 
   // Process one or more selected files in sequence, then open a single folder
   // assignment modal for the whole batch.
-  const onUploadFiles = async (files: File[]) => {
+  const onUploadFiles = async (
+    files: File[],
+    opts: { allowDuplicate?: boolean; skipShared?: boolean } = {},
+  ) => {
     if (!user || files.length === 0) return;
+
+    // The same book twice in one library: skip it, with a way to insist. Name
+    // based (ignoring "-1" re-download tails and library-site suffixes), so it
+    // answers before any processing starts.
+    if (!opts.allowDuplicate) {
+      const have = new Set(docs.map((d) => textbookKey(d.file_name)));
+      const dupes = files.filter((f) => {
+        const key = textbookKey(f.name.replace(/[-_ ]\(?\d\)?(\.[a-z]+)$/i, "$1"));
+        return key.length >= 4 && (have.has(key) || have.has(textbookKey(f.name)));
+      });
+      if (dupes.length) {
+        files = files.filter((f) => !dupes.includes(f));
+        toast.info(
+          dupes.length === 1
+            ? `"${displayTitle(dupes[0]!.name)}" is already in your library`
+            : `${dupes.length} of these files are already in your library`,
+          {
+            description: "Skipped, so your library doesn't fill up with copies.",
+            action: {
+              label: "Upload anyway",
+              onClick: () => void onUploadFiles(dupes, { ...opts, allowDuplicate: true }),
+            },
+          },
+        );
+        if (fileRef.current) fileRef.current.value = "";
+        if (files.length === 0) return;
+      }
+    }
+
+    // A textbook another student already shared: add G&D's copy instantly
+    // instead of reading the whole file again.
+    if (!opts.skipShared && !isGuestUser(user)) {
+      const matches = await Promise.all(
+        files.map((f) =>
+          /\.pdf$/i.test(f.name) ? sharedMatchFor(f.name).catch(() => null) : null,
+        ),
+      );
+      const instant = files.flatMap((f, i) => (matches[i] ? [{ file: f, book: matches[i]! }] : []));
+      if (instant.length) {
+        files = files.filter((_, i) => !matches[i]);
+        for (const { file, book } of instant) {
+          try {
+            await addSharedTextbook(book.id);
+            toast.success(`"${displayTitle(book.file_name)}" is already on G&D - added instantly`, {
+              description: "No upload needed. It's ready to study.",
+              action: {
+                label: "Use my own copy",
+                onClick: () =>
+                  void onUploadFiles([file], { allowDuplicate: true, skipShared: true }),
+              },
+            });
+          } catch {
+            files.push(file);
+          }
+        }
+        await refresh();
+        if (fileRef.current) fileRef.current.value = "";
+        if (files.length === 0) return;
+      }
+    }
     // Guests get a small trial library; processing + embeddings cost real money,
     // so the full library needs an account.
     if (isGuestUser(user)) {
@@ -994,6 +1065,7 @@ export function LibraryPage() {
       // brokenFiles and is reported by name.
       let firstReadyDocId: string | null = null;
       const readyNames: string[] = [];
+      const savedDocIds: string[] = [];
       const brokenFiles: { fileName: string; reason: string }[] = [];
       let dedupedCount = 0;
       // Asked once, here, and then used for the whole batch rather than
@@ -1237,6 +1309,7 @@ export function LibraryPage() {
         }
 
         readyNames.push(item.fileName);
+        savedDocIds.push(doc.id);
         if (!firstReadyDocId) firstReadyDocId = doc.id;
         // Everything above committed and the row says 'ready', so this document
         // is genuinely offerable. contentHash is required too: it is null
@@ -1248,6 +1321,20 @@ export function LibraryPage() {
       }
 
       const savedCount = readyNames.length;
+
+      // Opted-in students' textbooks go to the shared library (the server
+      // checks the 100-page rule and skips books G&D already has).
+      if (profile?.share_textbooks && savedDocIds.length) {
+        void Promise.all(savedDocIds.map((id) => shareMyTextbook(id).catch(() => false))).then(
+          (shared) => {
+            if (shared.some(Boolean)) {
+              toast.success("Shared with other G&D students", {
+                description: "Thanks - the next student won't have to upload it.",
+              });
+            }
+          },
+        );
+      }
 
       if (savedCount > 0) {
         toast.success(
@@ -1848,6 +1935,24 @@ export function LibraryPage() {
             </div>
           )}
         </div>
+
+        {!isGuestUser(user) && (
+          <div className="flex justify-center">
+            <button
+              type="button"
+              onClick={() => setFindOpen(true)}
+              className="inline-flex items-center gap-2 rounded-xl border border-pop/40 bg-pop/10 px-4 py-2 text-sm font-semibold text-pop transition-colors hover:bg-pop/20"
+            >
+              <Search className="h-4 w-4" aria-hidden="true" />
+              Find a textbook - no upload needed
+            </button>
+          </div>
+        )}
+        <FindTextbookDialog
+          open={findOpen}
+          onOpenChange={setFindOpen}
+          onAdded={() => void refresh()}
+        />
 
         {/* The daily allowance, phrased as what the student's rank has ADDED
             rather than what is being withheld. onUploadFiles enforces it. */}
