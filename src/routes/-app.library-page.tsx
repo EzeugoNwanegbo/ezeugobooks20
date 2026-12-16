@@ -303,7 +303,8 @@ export function LibraryPage() {
   );
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({});
   const [serverOcr, setServerOcr] = useState<Record<string, ServerOcrEntry>>({});
-  const [pendingBatch, setPendingBatch] = useState<ProcessedFile[] | null>(null);
+  const [pendingBatchState, setPendingBatch] = useState<ProcessedFile[] | null>(null);
+  const pendingBatch = pendingBatchState;
   const [chosenFolder, setChosenFolder] = useState<string>("");
   const [newFolderName, setNewFolderName] = useState<string>("");
   const [saving, setSaving] = useState(false);
@@ -1014,12 +1015,29 @@ export function LibraryPage() {
     // Spend the allowance on what actually made it through. A file that failed
     // to extract cost the student nothing, so it must not cost them an upload.
     if (user) setUploadsToday(recordUploads(user.id, processed.length));
+    // Save straight away into the folder being viewed (or Uncategorised)
+    // rather than waiting on a folder popup; the file can be moved later from
+    // its ⋯ menu. While another save is still running, fall back to the popup
+    // so this batch is not dropped.
+    if (!saving) {
+      const folder = activeFolder !== "all" && activeFolder !== "__none" ? activeFolder : null;
+      void confirmAssign(false, processed, folder);
+      return;
+    }
     setPendingBatch(processed);
     setChosenFolder("__none");
     setNewFolderName("");
   };
 
-  const confirmAssign = async (thenChat = false) => {
+  // `batch` and `folder` are given when a finished upload saves on its own
+  // (no folder popup to wait on); the popup path leaves them out and reads
+  // its own state.
+  const confirmAssign = async (
+    thenChat = false,
+    batchOverride?: ProcessedFile[],
+    folderOverride?: string | null,
+  ) => {
+    const pendingBatch = batchOverride ?? pendingBatchState;
     if (!user || !pendingBatch || pendingBatch.length === 0 || saving) return;
     setSaving(true);
     // TEMP diagnostic timing: find which save phase is slow. Remove once fixed.
@@ -1032,7 +1050,9 @@ export function LibraryPage() {
     };
     let folderId: string | null = null;
     try {
-      if (chosenFolder === "__new") {
+      if (folderOverride !== undefined) {
+        folderId = folderOverride;
+      } else if (chosenFolder === "__new") {
         const name = newFolderName.trim();
         if (!name) {
           toast.error("Give the folder a name");
@@ -1346,6 +1366,18 @@ export function LibraryPage() {
                 ? ` - ${dedupedCount} already in the library, linked instead of re-stored`
                 : ""
             }`,
+            // Saved without the folder popup: offer its one shortcut here.
+            ...(batchOverride && savedCount === 1 && firstReadyDocId
+              ? {
+                  action: {
+                    label: "Start chatting",
+                    onClick: () => {
+                      stageDocForChat(user.id, firstReadyDocId!);
+                      navigate({ to: "/app/chat", search: {} });
+                    },
+                  },
+                }
+              : {}),
           },
         );
         // Embed the just-saved chunks in the background so semantic search lights

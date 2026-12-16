@@ -240,7 +240,10 @@ export async function extractPdfText(
         )
         .join(" ");
     };
-    const WINDOW = 6;
+    // Wider on machines with memory to spare (laptops): more pages in flight
+    // keeps the pdf.js worker busier. Phones stay at 6.
+    const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 4;
+    const WINDOW = memory >= 8 ? 16 : memory >= 4 ? 10 : 6;
     pages: for (let first = 1; first <= pageCount; first += WINDOW) {
       const last = Math.min(pageCount, first + WINDOW - 1);
       onStage?.(`pdf:reading-page-${first}/${pageCount}`);
