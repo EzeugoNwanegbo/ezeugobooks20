@@ -37,11 +37,38 @@ export async function embedTexts(texts: string[]): Promise<VectorLiteral[] | nul
 }
 
 /** Embed a single query string. Returns null on failure. */
-export async function embedQuery(query: string): Promise<VectorLiteral | null> {
+// Recent question embeddings, so the chat can start one while the student is
+// still typing (prefetchQueryEmbedding) and the send reuses it instead of
+// waiting ~0.6 s for the same call. A failed embedding is not kept.
+const queryCache = new Map<string, Promise<VectorLiteral | null>>();
+const QUERY_CACHE_MAX = 16;
+
+export function embedQuery(query: string): Promise<VectorLiteral | null> {
   const trimmed = query.trim();
-  if (!trimmed) return null;
-  const result = await embedTexts([trimmed]);
-  return result?.[0] ?? null;
+  if (!trimmed) return Promise.resolve(null);
+  const cached = queryCache.get(trimmed);
+  if (cached) return cached;
+  const pending = embedTexts([trimmed]).then(
+    (result) => {
+      const vector = result?.[0] ?? null;
+      if (!vector) queryCache.delete(trimmed);
+      return vector;
+    },
+    () => {
+      queryCache.delete(trimmed);
+      return null;
+    },
+  );
+  queryCache.set(trimmed, pending);
+  if (queryCache.size > QUERY_CACHE_MAX) {
+    queryCache.delete(queryCache.keys().next().value as string);
+  }
+  return pending;
+}
+
+/** Start embedding a question the student is still typing. Fire and forget. */
+export function prefetchQueryEmbedding(query: string): void {
+  void embedQuery(query);
 }
 
 /**
@@ -49,9 +76,7 @@ export async function embedQuery(query: string): Promise<VectorLiteral | null> {
  * document_chunks insert. If embedding fails the chunks are returned without an
  * embedding (they stay keyword-searchable and can be backfilled later).
  */
-export async function embedChunkContents(
-  contents: string[],
-): Promise<(VectorLiteral | null)[]> {
+export async function embedChunkContents(contents: string[]): Promise<(VectorLiteral | null)[]> {
   const vectors: (VectorLiteral | null)[] = new Array(contents.length).fill(null);
   for (let i = 0; i < contents.length; i += INDEX_BATCH_SIZE) {
     const slice = contents.slice(i, i + INDEX_BATCH_SIZE);

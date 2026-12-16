@@ -52,7 +52,7 @@ import {
 } from "@/lib/gamification";
 import { isNativeApp } from "@/lib/native";
 import { lookupTerm, isTermLookupComplete, type TermLookupState } from "@/lib/term-lookup";
-import { embedQuery } from "@/lib/embeddings";
+import { embedQuery, prefetchQueryEmbedding } from "@/lib/embeddings";
 import { importChunk } from "@/lib/lazy-import";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -1002,6 +1002,15 @@ export function ChatPage() {
   const [loadingConvo, setLoadingConvo] = useState(false);
   const [mode, setMode] = useState<ChatMode>(normalizeChatMode(profile.preferred_mode));
   const [useLibrary, setUseLibrary] = useState(() => Boolean(user));
+
+  // Embed the question once the student pauses typing, so pressing send finds
+  // the embedding ready. Only when a library search would actually run.
+  useEffect(() => {
+    const text = input.trim();
+    if (!user || !useLibrary || text.length < 12) return;
+    const timer = window.setTimeout(() => prefetchQueryEmbedding(text), 450);
+    return () => window.clearTimeout(timer);
+  }, [input, user, useLibrary]);
   const [webSearch, setWebSearch] = useState(false);
   const [sourceMode, setSourceMode] = useState<SourceMode>(() =>
     user ? "My files only" : "General knowledge",
@@ -2171,6 +2180,15 @@ export function ChatPage() {
     const requestController = new AbortController();
     chatAbortRef.current = requestController;
 
+    const manuallySelected = selectedDocs.length > 0;
+    // Search the library while the conversation row is created: the two don't
+    // depend on each other, and on a new chat the insert used to run first.
+    const contextPromise: Promise<ContextDocsResult> = webSearch
+      ? Promise.resolve({ docs: [], noLibraryMatch: false, noMatchScope: null })
+      : buildContextDocs(content, manuallySelected, requestController.signal);
+    // Settled here so an early return below never leaves it unhandled.
+    contextPromise.catch(() => {});
+
     const cid = await ensureConversation(content);
     if (!cid || requestController.signal.aborted) {
       if (requestController.signal.aborted) logTiming("response cancelled");
@@ -2189,12 +2207,9 @@ export function ChatPage() {
           content: suppressWebCurriculumForSpeed(message.content),
         }));
 
-    const manuallySelected = selectedDocs.length > 0;
     let contextResult: ContextDocsResult;
     try {
-      contextResult = webSearch
-        ? { docs: [], noLibraryMatch: false, noMatchScope: null }
-        : await buildContextDocs(content, manuallySelected, requestController.signal);
+      contextResult = await contextPromise;
     } catch (err) {
       if (requestController.signal.aborted || (err as Error).message === CHAT_CANCELLED) {
         logTiming("response cancelled");
