@@ -11,8 +11,16 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		A10000000000000000000002 /* GandD */ = {isa = PBXFileSystemSynchronizedRootGroup; path = GandD; sourceTree = "<group>"; };
-		A1000000000000000000000E /* Config */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Config; sourceTree = "<group>"; };
+		A10000000000000000000002 /* GandD */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = GandD;
+			sourceTree = "<group>";
+		};
+		A1000000000000000000000E /* Config */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Config;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
