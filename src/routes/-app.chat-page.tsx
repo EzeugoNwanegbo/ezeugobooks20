@@ -1048,6 +1048,13 @@ export function ChatPage() {
   useLayoutEffect(() => {
     const t = textareaRef.current;
     if (!t) return;
+    // Empty: hand the height back to CSS (one line). Measuring an empty box
+    // measures its placeholder, which wraps tall if the box is narrow while
+    // the page is still laying out - that left a huge empty bar.
+    if (!input) {
+      t.style.height = "";
+      return;
+    }
     t.style.height = "auto";
     t.style.height = `${Math.min(t.scrollHeight, 200)}px`;
   }, [input]);
@@ -3118,12 +3125,6 @@ export function ChatPage() {
                   rows={1}
                   placeholder="Ask anything about your books"
                   className="gd-composer-field gd-input-text"
-                  style={{ height: "auto" }}
-                  onInput={(e) => {
-                    const t = e.currentTarget;
-                    t.style.height = "auto";
-                    t.style.height = Math.min(t.scrollHeight, 200) + "px";
-                  }}
                 />
                 <div className="gd-input-bottom">
                   <ComposerPlusMenu
