@@ -749,3 +749,31 @@ html.gd-native-app .gd-entry-main {
 .gd-setup-share strong {
   font-weight: 600;
 }
+
+/* Phone number: country code + number on one row. */
+.gd-setup-phone {
+  display: flex;
+  gap: 8px;
+}
+.gd-setup-phone select {
+  flex: 0 0 auto;
+  min-height: 46px;
+  padding: 0 10px;
+  border: 1px solid var(--input);
+  border-radius: 9px;
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 15px;
+}
+.gd-setup-phone select:focus {
+  outline: 2px solid color-mix(in srgb, var(--ring) 40%, transparent);
+  outline-offset: 2px;
+  border-color: var(--primary);
+}
+.gd-setup-phone input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.gd-entry-field input[aria-invalid="true"] {
+  border-color: var(--destructive);
+}
