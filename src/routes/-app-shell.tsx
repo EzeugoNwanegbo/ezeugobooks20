@@ -78,28 +78,51 @@ type ConversationRow = {
   updated_at: string | null;
 };
 
-// The signed-in shell opens on a narrow icon rail (Gemini-style): the logo mark
-// expands it, the chevron in the expanded header collapses it again, and the
-// student's explicit choice is remembered across reloads.
+// The signed-in shell opens with the sidebar expanded (ChatGPT-style), so the
+// chat history is in view by default; the chevron collapses it to an icon rail,
+// the logo mark expands it again, and that explicit choice is remembered.
 const SIDEBAR_STORAGE_KEY = "gd-sidebar-collapsed";
 
 /** Read on mount (lazy useState initialiser) so the rail paints once, no flash. */
 function readStoredSidebarCollapsed(): boolean {
-  if (typeof window === "undefined") return true;
+  if (typeof window === "undefined") return false;
   try {
     const stored = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
     if (stored === "0") return false;
     if (stored === "1") return true;
   } catch {
-    // Private mode / blocked storage - fall through to the collapsed default.
+    // Private mode / blocked storage - fall through to the expanded default.
   }
-  return true;
+  return false;
 }
 
 /** How many past chats are fetched for the sidebar. Matches what the chat page
  *  used to load for its own (now removed) sidebar - this is the app's single
  *  chat history, so it is the full list, scrolled rather than capped. */
 const SIDEBAR_CONVO_LIMIT = 100;
+
+/** Sidebar chat history in ChatGPT-style date groups, newest first. */
+function groupConvosByDate<T extends { updated_at?: string | null }>(
+  rows: T[],
+): { label: string; items: T[] }[] {
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const day = 86_400_000;
+  const t0 = startOfToday.getTime();
+  const buckets: { label: string; from: number; items: T[] }[] = [
+    { label: "Today", from: t0, items: [] },
+    { label: "Yesterday", from: t0 - day, items: [] },
+    { label: "Previous 7 days", from: t0 - 7 * day, items: [] },
+    { label: "Previous 30 days", from: t0 - 30 * day, items: [] },
+    { label: "Older", from: -Infinity, items: [] },
+  ];
+  for (const row of rows) {
+    const t = row.updated_at ? new Date(row.updated_at).getTime() : 0;
+    const bucket = buckets.find((b) => t >= b.from) ?? buckets[buckets.length - 1];
+    bucket.items.push(row);
+  }
+  return buckets.filter((b) => b.items.length > 0).map(({ label, items }) => ({ label, items }));
+}
 
 /** The chat page fires this after it creates, retitles or touches a
  *  conversation. Pathname alone cannot catch it: starting a new chat only
@@ -180,7 +203,6 @@ function AppLayout() {
   // any level; null means closed. See cookie-empty-dialog.tsx for why the
   // same dialog serves both.
   // COMPETE starts folded (handoff phase 2).
-  const [competeOpen, setCompeteOpen] = useState(false);
   const [cookieDialog, setCookieDialog] = useState<{
     remaining: number | null;
     allowance: number | null;
@@ -606,8 +628,6 @@ function AppLayout() {
         ]
       : []),
   ];
-  // The guided tour points at Compete's entries, so they show while it runs.
-  const showCompete = competeOpen || tourOpen;
 
   const sbLink = (
     link: {
@@ -639,7 +659,7 @@ function AppLayout() {
 
   const renderSidebar = (variant: "desktop" | "drawer") => {
     const collapsed = variant === "desktop" && isSidebarCollapsed;
-    const recent = recentConvos.slice(0, 5);
+    const groups = groupConvosByDate(recentConvos);
     const name = profile.name || "Student";
     return (
       <div className="gd-sb" data-collapsed={collapsed ? "true" : "false"}>
@@ -695,41 +715,12 @@ function AppLayout() {
         </button>
 
         <div className="gd-sb-scroll gd-no-scrollbar">
-          <nav className="gd-sb-group" aria-label="Study">
-            {!collapsed && <p className="gd-sb-label">Study</p>}
-            {STUDY_LINKS.map((link) => sbLink(link, collapsed))}
-          </nav>
-
-          <div className="gd-sb-group">
-            {collapsed ? (
-              COMPETE_LINKS.map((link) => sbLink(link, true))
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className="gd-sb-fold"
-                  aria-expanded={showCompete}
-                  aria-controls={`gd-sb-compete-${variant}`}
-                  onClick={() => setCompeteOpen((open) => !open)}
-                >
-                  <span>
-                    Compete · {gamification.points.toLocaleString()} pts ·{" "}
-                    {gamification.currentStreak}-day streak
-                  </span>
-                  <ChevronDown
-                    className="h-3.5 w-3.5 shrink-0 transition-transform"
-                    style={{ transform: showCompete ? "rotate(180deg)" : undefined }}
-                    aria-hidden="true"
-                  />
-                </button>
-                {showCompete && (
-                  <div id={`gd-sb-compete-${variant}`} className="gd-sb-group">
-                    {COMPETE_LINKS.map((link) => sbLink(link, false))}
-                  </div>
-                )}
-              </>
+          <nav className="gd-sb-group gd-sb-features" aria-label="Features">
+            {STUDY_LINKS.filter((link) => link.to !== "/app/chat").map((link) =>
+              sbLink(link, collapsed),
             )}
-          </div>
+            {COMPETE_LINKS.map((link) => sbLink(link, collapsed))}
+          </nav>
 
           {collapsed ? (
             sbLink(
@@ -738,30 +729,36 @@ function AppLayout() {
             )
           ) : (
             <div className="gd-sb-group gd-sb-recent">
-              <p className="gd-sb-label">Recent</p>
-              {recent.length === 0 ? (
+              <p className="gd-sb-label gd-sb-chats-label">Chats</p>
+              {groups.length === 0 ? (
                 <p className="gd-sb-empty">
                   {isGuest ? "Guest chats are not saved." : "Your conversations will appear here."}
                 </p>
               ) : (
-                recent.map((convo) => {
-                  const title = conversationTitle(convo.title || "");
-                  return (
-                    <Link
-                      key={convo.id}
-                      to="/app/chat"
-                      search={{ c: convo.id }}
-                      title={title}
-                      aria-current={activeConvoId === convo.id ? "page" : undefined}
-                      className="gd-sb-convo"
-                    >
-                      {title}
-                    </Link>
-                  );
-                })
+                groups.map((group) => (
+                  <div key={group.label} className="gd-sb-day">
+                    <p className="gd-sb-day-label">{group.label}</p>
+                    {group.items.map((convo) => {
+                      const title = conversationTitle(convo.title || "");
+                      return (
+                        <Link
+                          key={convo.id}
+                          to="/app/chat"
+                          search={{ c: convo.id }}
+                          title={title}
+                          aria-current={activeConvoId === convo.id ? "page" : undefined}
+                          className="gd-sb-convo"
+                          onClick={() => setMobileMenuOpen(false)}
+                        >
+                          {title}
+                        </Link>
+                      );
+                    })}
+                  </div>
+                ))
               )}
               <Link to="/app/history" data-tour="nav-history" className="gd-sb-all">
-                All history
+                Search all history
               </Link>
             </div>
           )}
@@ -824,7 +821,9 @@ function AppLayout() {
                 <>
                   <span className="gd-sb-who">
                     <span className="gd-sb-name">{name}</span>
-                    <span className="gd-sb-dim">{rank.rank.name}</span>
+                    <span className="gd-sb-dim">
+                      {rank.rank.name} · {gamification.points.toLocaleString()} pts
+                    </span>
                   </span>
                   <ChevronUp
                     className="h-4 w-4 shrink-0 text-[var(--gd-text-dim)]"

@@ -362,3 +362,37 @@ html:not(.brutal) .gd-polished-shell .gd-app-sidebar::before {
     transition: none;
   }
 }
+
+/* ChatGPT-style layout: features stay compact at the top, the chat history
+   takes the rest of the column, grouped by date. */
+.gd-sb-features .gd-sb-link {
+  min-height: 40px;
+  font-size: 14.5px;
+}
+.gd-sb-features .gd-sb-link[aria-current="page"] svg {
+  color: var(--pop);
+}
+.gd-sb-chats-label {
+  margin-top: 14px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--gd-text);
+}
+.gd-sb-day {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-bottom: 10px;
+}
+.gd-sb-day-label {
+  margin: 4px 10px 2px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--gd-text-dim);
+}
+.gd-sb-recent .gd-sb-convo {
+  padding: 8px 10px;
+}
