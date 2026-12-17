@@ -3,79 +3,92 @@ import { StyleSheet, View } from "react-native";
 import Animated, {
   cancelAnimation,
   Easing,
+  useAnimatedProps,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withDelay,
   withRepeat,
+  withSequence,
   withTiming,
 } from "react-native-reanimated";
+import Svg, { Path } from "react-native-svg";
+import { MARK_D, MARK_LEN, MARK_W } from "@/lib/brand-mark";
 import { colors, fonts } from "@/lib/theme";
 
-// Loading screen: the G&D wordmark rises in letter-by-letter and stays fully
-// legible, with a single slim beige bar sweeping underneath. Cool but minimal —
-// the name is the hero. Reanimated, UI-thread.
+// Loading screen: the G&D letters are traced in copper, filled in, then traced
+// again - the same loader as the iPhone app. Reanimated, UI-thread.
 
-const CHARS = ["G", "&", "D"];
-const TRACK_W = 150;
-const HL_W = 52;
-
-// One wordmark letter that fades and floats up, staggered by its index.
-function Char({ char, index }: { char: string; index: number }) {
-  const p = useSharedValue(0);
-  useEffect(() => {
-    p.value = withDelay(
-      index * 140,
-      withTiming(1, { duration: 540, easing: Easing.out(Easing.cubic) }),
-    );
-    return () => cancelAnimation(p);
-  }, [index, p]);
-
-  const style = useAnimatedStyle(() => ({
-    opacity: p.value,
-    transform: [{ translateY: (1 - p.value) * 18 }],
-  }));
-
-  return <Animated.Text style={[styles.char, style]}>{char}</Animated.Text>;
-}
+const AnimatedPath = Animated.createAnimatedComponent(Path);
+const MARK_H = 64;
+const TRACE_MS = 1600;
+const FILL_MS = 450;
+const HOLD_MS = 1100;
+const RESET_MS = 350;
 
 export function Splash({ subtitle }: { subtitle?: string }) {
-  const sweep = useSharedValue(0);
+  const reduceMotion = useReducedMotion();
+  const trace = useSharedValue(reduceMotion ? 1 : 0);
+  const fill = useSharedValue(reduceMotion ? 1 : 0);
   const breathe = useSharedValue(0);
 
   useEffect(() => {
-    sweep.value = withRepeat(
-      withTiming(1, { duration: 1200, easing: Easing.inOut(Easing.ease) }),
+    if (reduceMotion) return;
+    trace.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: TRACE_MS, easing: Easing.inOut(Easing.ease) }),
+        withDelay(FILL_MS + HOLD_MS, withTiming(0, { duration: RESET_MS })),
+      ),
       -1,
       false,
     );
-    // Start the gentle breath only after the letters have arrived.
-    breathe.value = withDelay(
-      520,
-      withRepeat(withTiming(1, { duration: 2000, easing: Easing.inOut(Easing.sin) }), -1, true),
+    fill.value = withRepeat(
+      withSequence(
+        withDelay(TRACE_MS, withTiming(1, { duration: FILL_MS, easing: Easing.in(Easing.ease) })),
+        withDelay(HOLD_MS, withTiming(0, { duration: RESET_MS })),
+      ),
+      -1,
+      false,
+    );
+    breathe.value = withRepeat(
+      withTiming(1, { duration: 2000, easing: Easing.inOut(Easing.sin) }),
+      -1,
+      true,
     );
     return () => {
-      cancelAnimation(sweep);
+      cancelAnimation(trace);
+      cancelAnimation(fill);
       cancelAnimation(breathe);
     };
-  }, [sweep, breathe]);
+  }, [reduceMotion, trace, fill, breathe]);
 
-  const wordStyle = useAnimatedStyle(() => ({ transform: [{ scale: 1 + breathe.value * 0.02 }] }));
-  const highlightStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: -HL_W + sweep.value * (TRACK_W + HL_W) }],
+  const strokeProps = useAnimatedProps(() => ({
+    strokeDashoffset: MARK_LEN * (1 - trace.value),
   }));
+  const fillProps = useAnimatedProps(() => ({ fillOpacity: fill.value }));
   const subtitleStyle = useAnimatedStyle(() => ({ opacity: 0.45 + breathe.value * 0.45 }));
 
+  const width = (MARK_H * MARK_W) / 100;
   return (
-    <View style={styles.root}>
-      <Animated.View style={[styles.word, wordStyle]}>
-        {CHARS.map((c, i) => (
-          <Char key={i} char={c} index={i} />
-        ))}
-      </Animated.View>
-
-      <View style={styles.track}>
-        <Animated.View style={[styles.highlight, highlightStyle]} />
-      </View>
+    <View
+      style={styles.root}
+      accessibilityRole="progressbar"
+      accessibilityLabel={subtitle ?? "Loading"}
+    >
+      <View style={styles.glow} />
+      <Svg width={width + 6} height={MARK_H + 6} viewBox={`-3 -3 ${MARK_W + 6} 106`}>
+        <AnimatedPath d={MARK_D} fill={colors.text} animatedProps={fillProps} />
+        <AnimatedPath
+          d={MARK_D}
+          fill="none"
+          stroke={colors.accent}
+          strokeWidth={2.4}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeDasharray={[MARK_LEN, MARK_LEN]}
+          animatedProps={strokeProps}
+        />
+      </Svg>
 
       {subtitle ? (
         <Animated.Text style={[styles.subtitle, subtitleStyle]}>{subtitle}</Animated.Text>
@@ -92,33 +105,16 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     padding: 24,
   },
-  word: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  char: {
-    color: colors.text,
-    fontFamily: fonts.soraBold,
-    fontSize: 58,
-    letterSpacing: 1,
-  },
-  track: {
-    width: TRACK_W,
-    height: 4,
-    borderRadius: 999,
-    backgroundColor: colors.tint,
-    overflow: "hidden",
-    marginTop: 36,
-  },
-  highlight: {
+  glow: {
     position: "absolute",
-    height: 4,
-    width: HL_W,
-    borderRadius: 999,
+    width: 320,
+    height: 320,
+    borderRadius: 160,
     backgroundColor: colors.accent,
+    opacity: 0.07,
   },
   subtitle: {
-    marginTop: 18,
+    marginTop: 28,
     color: colors.mutedDim,
     fontFamily: fonts.mono,
     fontSize: 11,

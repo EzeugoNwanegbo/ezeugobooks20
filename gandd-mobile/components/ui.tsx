@@ -10,22 +10,31 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import Svg, { Path, Rect } from "react-native-svg";
+import { MARK_D, MARK_W } from "@/lib/brand-mark";
 import { colors, font, fonts, layout, radius } from "@/lib/theme";
 
 // The one protected mark. Varsity is reserved for this and nothing else — no
 // heading or label may borrow it (same rule as --font-wordmark on the web).
+/** The G&D logo: copper tile mark beside the letters (same outline as web/iOS). */
 export function BrandText({ size = 24, dim = false }: { size?: number; dim?: boolean }) {
+  const tile = Math.round(size * 1.35);
+  const pad = MARK_W * 0.2;
+  const side = MARK_W + pad * 2;
   return (
-    <Text
-      style={{
-        color: dim ? colors.muted : colors.text,
-        fontSize: size,
-        fontFamily: fonts.wordmark,
-        letterSpacing: font.brandLetterSpacing,
-      }}
+    <View
+      style={{ flexDirection: "row", alignItems: "center", gap: tile * 0.3 }}
+      accessible
+      accessibilityLabel="G&D"
     >
-      G&amp;D
-    </Text>
+      <Svg width={tile} height={tile} viewBox={`0 0 ${side} ${side}`}>
+        <Rect width={side} height={side} rx={side * 0.27} fill={colors.accent} />
+        <Path d={MARK_D} fill="#0E0B08" transform={`translate(${pad} ${(side - 100) / 2})`} />
+      </Svg>
+      <Svg width={(size * 0.8 * MARK_W) / 100} height={size * 0.8} viewBox={`0 0 ${MARK_W} 100`}>
+        <Path d={MARK_D} fill={dim ? colors.muted : colors.text} />
+      </Svg>
+    </View>
   );
 }
 

@@ -1,51 +1,19 @@
-import CoreText
 import SwiftUI
 
-// The G&D mark, drawn from real glyph outlines (the bold system typeface,
-// tightly spaced) instead of a bitmap. It is sharp at any size, takes any
+// The G&D mark, drawn from real glyph outlines (Inter Extra Bold) instead of a bitmap. It is sharp at any size, takes any
 // colour, and - because it is a path - can be traced for the loading screen.
 
 /// The outline of "G&D" as a SwiftUI shape, scaled to fit its frame.
+/// Uses the shared Inter Extra Bold outline (MarkOutline.swift), so the app,
+/// the website and Android all draw the exact same letters.
 struct GlyphShape: Shape {
-    var text = "G&D"
-
     func path(in rect: CGRect) -> Path {
-        let raw = Self.outline(text)
-        let box = raw.boundingBoxOfPath
-        guard box.width > 0, box.height > 0 else { return Path() }
-        let scale = min(rect.width / box.width, rect.height / box.height)
-        // Flip y (Core Text is y-up), scale to fit, centre in the rect.
+        let w = MarkOutline.width, h = MarkOutline.height
+        let scale = min(rect.width / w, rect.height / h)
         var t = CGAffineTransform.identity
-            .translatedBy(x: rect.midX, y: rect.midY)
-            .scaledBy(x: scale, y: -scale)
-            .translatedBy(x: -box.midX, y: -box.midY)
-        return Path(raw.copy(using: &t) ?? raw)
-    }
-
-    private static var cache: [String: CGPath] = [:]
-
-    static func outline(_ text: String) -> CGPath {
-        if let hit = cache[text] { return hit }
-        let font = UIFont.systemFont(ofSize: 200, weight: .heavy) as CTFont
-        let attr = NSAttributedString(string: text, attributes: [.font: font, .kern: -4])
-        let line = CTLineCreateWithAttributedString(attr)
-        let path = CGMutablePath()
-        let runs = CTLineGetGlyphRuns(line) as! [CTRun]
-        for run in runs {
-            let attrs = CTRunGetAttributes(run) as! [NSAttributedString.Key: Any]
-            let runFont = attrs[.font].map { $0 as! CTFont } ?? font
-            let count = CTRunGetGlyphCount(run)
-            var glyphs = [CGGlyph](repeating: 0, count: count)
-            var points = [CGPoint](repeating: .zero, count: count)
-            CTRunGetGlyphs(run, CFRange(location: 0, length: count), &glyphs)
-            CTRunGetPositions(run, CFRange(location: 0, length: count), &points)
-            for i in 0..<count {
-                guard let g = CTFontCreatePathForGlyph(runFont, glyphs[i], nil) else { continue }
-                path.addPath(g, transform: CGAffineTransform(translationX: points[i].x, y: points[i].y))
-            }
-        }
-        cache[text] = path
-        return path
+            .translatedBy(x: rect.midX - w * scale / 2, y: rect.midY - h * scale / 2)
+            .scaledBy(x: scale, y: scale)
+        return Path(MarkOutline.path.copy(using: &t) ?? MarkOutline.path)
     }
 }
 
@@ -76,10 +44,10 @@ struct BrandWordmark: View {
         HStack(spacing: mark * 0.32) {
             BrandMark(size: mark)
             VStack(alignment: .leading, spacing: 0) {
-                Text("G&D")
-                    .font(.system(size: mark * 0.52, weight: .heavy))
-                    .tracking(-0.6)
-                    .foregroundStyle(color)
+                GlyphShape()
+                    .fill(color)
+                    .frame(width: mark * 0.4 * MarkOutline.width / 100, height: mark * 0.4)
+                    .padding(.bottom, mark * 0.06)
                 Text("Study AI")
                     .font(.system(size: mark * 0.27, weight: .medium))
                     .foregroundStyle(Theme.muted)
