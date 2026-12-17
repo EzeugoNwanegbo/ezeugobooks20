@@ -7,6 +7,7 @@ import { isNativeApp } from "@/lib/native";
 import { signInWithGoogleNative } from "@/lib/native-auth";
 import "@/components/landing-page.css";
 import "@/components/landing-redesign.css";
+import { BrandLogo } from "@/components/brand-mark";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -226,7 +227,7 @@ function Landing() {
       </a>
       <header className="gd-l-nav gd-l-wrap">
         <Link to="/" className="gd-l-logo" aria-label="G and D home">
-          G&amp;D
+          <BrandLogo size={30} />
         </Link>
         <nav className="gd-l-nav-links" aria-label="Main navigation">
           <a href="#how-it-works">How it works</a>

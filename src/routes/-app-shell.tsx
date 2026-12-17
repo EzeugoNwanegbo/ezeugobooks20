@@ -70,6 +70,7 @@ import {
 import { getCached, setCached } from "@/lib/data-cache";
 import { supabase } from "@/integrations/supabase/client";
 import "./app-shell.css";
+import { BrandLogo, BrandMark } from "@/components/brand-mark";
 
 type ConversationRow = {
   id: string;
@@ -651,12 +652,12 @@ function AppLayout() {
               aria-label="Expand sidebar"
               aria-expanded={false}
             >
-              G&amp;D
+              <BrandMark size={28} />
             </button>
           ) : (
             <>
               <Link to="/app/chat" className="gd-sb-wordmark" aria-label="G&D home">
-                G&amp;D
+                <BrandLogo size={28} />
               </Link>
               {variant === "desktop" ? (
                 <button
@@ -924,8 +925,8 @@ function AppLayout() {
         >
           {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>
-        <Link to="/app/chat" className="gd-shell-mobile-brand luxury-brand-text small">
-          G&D
+        <Link to="/app/chat" className="gd-shell-mobile-brand" aria-label="G&D home">
+          <BrandLogo size={26} />
         </Link>
         <div className="flex items-center gap-1.5">
           {/* On a phone this is THE meter: it is pinned to the top of the

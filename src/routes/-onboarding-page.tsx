@@ -15,6 +15,7 @@ import { useAuth } from "@/lib/auth-context";
 import { STUDY_LEVELS } from "@/lib/study-levels";
 import { ThemeToggle } from "@/components/theme-toggle";
 import "@/styles/auth-flow.css";
+import { BrandLogo, BrandMark } from "@/components/brand-mark";
 
 // Onboarding used to open with a medicine-or-law card picker, and the rest of
 // the app branched off that one choice. G&D is open to every course now, so the
@@ -127,7 +128,7 @@ function OnboardingFlow() {
     return (
       <div className="luxury-auth-page gd-entry-page items-center justify-center">
         <div className="gd-entry-loading" role="status" aria-live="polite">
-          <div className="luxury-brand-text">G&D</div>
+          <BrandMark size={56} className="gd-entry-loading-mark" />
           <p>Preparing your study space…</p>
           <div className="gd-entry-loading-dots" aria-hidden="true">
             <LoadingDots />
@@ -141,7 +142,7 @@ function OnboardingFlow() {
     <div className="luxury-auth-page gd-entry-page">
       <header className="gd-entry-header">
         <Link to="/" className="gd-entry-brand" aria-label="G&D home">
-          <span className="luxury-brand-text">G&D</span>
+          <BrandLogo size={30} />
           <span className="gd-entry-brand-label">
             YOUR PERSONAL
             <br />

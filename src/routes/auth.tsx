@@ -11,6 +11,7 @@ import { lastRoute } from "@/lib/last-route";
 import { signInWithGoogleNative } from "@/lib/native-auth";
 import { ThemeToggle } from "@/components/theme-toggle";
 import "@/styles/auth-flow.css";
+import { BrandLogo, BrandMark } from "@/components/brand-mark";
 
 // "upgrade" = a guest (anonymous) session attaching a real identity. The page
 // must NOT bounce them to the app, and must link credentials to the existing
@@ -134,7 +135,7 @@ function AuthFlow() {
     return (
       <div className="luxury-auth-page gd-entry-page items-center justify-center">
         <div className="gd-entry-loading" role="status" aria-live="polite">
-          <div className="luxury-brand-text">G&D</div>
+          <BrandMark size={56} className="gd-entry-loading-mark" />
           <p>Opening your study space…</p>
           <div className="gd-entry-loading-dots" aria-hidden="true">
             <LoadingDots />
@@ -275,7 +276,7 @@ function AuthFlow() {
     <div className="luxury-auth-page gd-entry-page">
       <header className="gd-entry-header">
         <Link to="/" className="gd-entry-brand" aria-label="G&D home">
-          <span className="luxury-brand-text">G&D</span>
+          <BrandLogo size={30} />
           <span className="gd-entry-brand-label">
             YOUR PERSONAL
             <br />

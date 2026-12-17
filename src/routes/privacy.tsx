@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { BrandLogo } from "@/components/brand-mark";
 
 export const Route = createFileRoute("/privacy")({
   head: () => ({
@@ -38,8 +39,8 @@ function PrivacyPage() {
       <div className="symbiote-blob blob-two" />
 
       <nav className="luxury-nav" aria-label="Primary navigation">
-        <Link to="/" className="luxury-logo">
-          G&D
+        <Link to="/" className="luxury-logo" aria-label="G&D home">
+          <BrandLogo size={28} />
         </Link>
         <Link to="/" className="gd-legal-back">
           Back to G&amp;D <span aria-hidden="true">↗</span>
