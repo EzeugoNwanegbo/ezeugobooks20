@@ -16,7 +16,7 @@ struct SideMenu: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                BrandWordmark(width: 92)
+                BrandWordmark(width: 136)
                 Spacer()
                 Button { close() } label: {
                     Image(systemName: "xmark").font(.body.weight(.semibold)).foregroundStyle(Theme.muted)

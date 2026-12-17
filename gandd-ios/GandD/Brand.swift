@@ -1,18 +1,16 @@
 import CoreText
 import SwiftUI
 
-// The G&D wordmark, drawn from real glyph outlines (Didot, which ships with
-// iOS and matches the logo's high-contrast serif) instead of a bitmap. It is
-// sharp at any size, takes any colour, and - because it is a path - can be
-// traced stroke by stroke for the loading screen.
+// The G&D mark, drawn from real glyph outlines (the bold system typeface,
+// tightly spaced) instead of a bitmap. It is sharp at any size, takes any
+// colour, and - because it is a path - can be traced for the loading screen.
 
 /// The outline of "G&D" as a SwiftUI shape, scaled to fit its frame.
 struct GlyphShape: Shape {
     var text = "G&D"
-    var fontName = "Didot"
 
     func path(in rect: CGRect) -> Path {
-        let raw = Self.outline(text, fontName)
+        let raw = Self.outline(text)
         let box = raw.boundingBoxOfPath
         guard box.width > 0, box.height > 0 else { return Path() }
         let scale = min(rect.width / box.width, rect.height / box.height)
@@ -26,11 +24,10 @@ struct GlyphShape: Shape {
 
     private static var cache: [String: CGPath] = [:]
 
-    static func outline(_ text: String, _ fontName: String) -> CGPath {
-        let key = "\(fontName)|\(text)"
-        if let hit = cache[key] { return hit }
-        let font = CTFontCreateWithName(fontName as CFString, 200, nil)
-        let attr = NSAttributedString(string: text, attributes: [.font: font])
+    static func outline(_ text: String) -> CGPath {
+        if let hit = cache[text] { return hit }
+        let font = UIFont.systemFont(ofSize: 200, weight: .heavy) as CTFont
+        let attr = NSAttributedString(string: text, attributes: [.font: font, .kern: -4])
         let line = CTLineCreateWithAttributedString(attr)
         let path = CGMutablePath()
         let runs = CTLineGetGlyphRuns(line) as! [CTRun]
@@ -47,28 +44,45 @@ struct GlyphShape: Shape {
                 path.addPath(g, transform: CGAffineTransform(translationX: points[i].x, y: points[i].y))
             }
         }
-        cache[key] = path
+        cache[text] = path
         return path
     }
 }
 
-/// The full logo: "G&D" over a ruled "STUDY AI" line.
-struct BrandWordmark: View {
-    var width: CGFloat = 200
-    var color: Color = Theme.paleOak
+/// The app mark: bold "G&D" on a rounded copper tile.
+struct BrandMark: View {
+    var size: CGFloat = 44
 
     var body: some View {
-        VStack(spacing: width * 0.07) {
-            GlyphShape()
-                .fill(color)
-                .frame(width: width, height: width * 0.36)
-            HStack(spacing: 10) {
-                Rectangle().fill(color.opacity(0.7)).frame(width: width * 0.12, height: 1)
-                Text("STUDY AI")
-                    .font(.system(size: max(10, width * 0.065), weight: .medium))
-                    .tracking(width * 0.03)
+        RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+            .fill(Theme.copper)
+            .overlay(
+                GlyphShape()
+                    .fill(Theme.onCopper)
+                    .padding(.horizontal, size * 0.17)
+            )
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The full logo: the mark beside "G&D" and a quiet "Study AI".
+struct BrandWordmark: View {
+    var width: CGFloat = 200
+    var color: Color = Theme.bone
+
+    var body: some View {
+        let mark = width * 0.3
+        HStack(spacing: mark * 0.32) {
+            BrandMark(size: mark)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("G&D")
+                    .font(.system(size: mark * 0.52, weight: .heavy))
+                    .tracking(-0.6)
                     .foregroundStyle(color)
-                Rectangle().fill(color.opacity(0.7)).frame(width: width * 0.12, height: 1)
+                Text("Study AI")
+                    .font(.system(size: mark * 0.27, weight: .medium))
+                    .foregroundStyle(Theme.muted)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -97,9 +111,9 @@ struct TracingLoader: View {
                         .opacity(filled ? 1 : 0)
                     GlyphShape()
                         .trim(from: 0, to: progress)
-                        .stroke(Theme.copper, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                        .stroke(Theme.copper, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
                 }
-                .frame(width: 210, height: 76)
+                .frame(width: 180, height: 64)
                 if let caption {
                     Text(caption)
                         .font(.subheadline)

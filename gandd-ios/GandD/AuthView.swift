@@ -17,7 +17,7 @@ struct AuthView: View {
         ScrollView {
             VStack(spacing: 28) {
                 VStack(spacing: 18) {
-                    BrandWordmark(width: 170)
+                    BrandWordmark(width: 210)
                     VStack(spacing: 6) {
                         Text(isSignup ? "Create your account" : "Welcome back")
                             .font(.title2.weight(.semibold))
