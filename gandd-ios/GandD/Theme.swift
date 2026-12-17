@@ -9,7 +9,7 @@ enum Theme {
     static let bone = Color(hex: 0xE9E0D1)
     static let paleOak = Color(hex: 0xD5C9AE)
     static let muted = Color(hex: 0xA79C88)
-    static let copper = Color(hex: 0xFFB020)
+    static let copper = Color(hex: 0xA58763)
     static let onCopper = Color(hex: 0x0E0B08)
 }
 
