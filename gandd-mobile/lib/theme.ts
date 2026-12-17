@@ -8,7 +8,7 @@
 //   Graphite     #2D2D2D  elevated surfaces, plates, the side menu
 //   Bone         #E9E0D1  primary ink            (18:1 on Black)
 //   Pale Oak     #D5C9AE  muted / secondary ink  (14:1 on Black)
-//   Faded Copper #A58763  THE accent             (6.5:1 on Black)
+//   Electric Amber #FFB020 THE accent            (10:1 on Black)
 //
 // Depth is a ramp between the first two, never a shadow or a glow.
 export const colors = {
@@ -40,16 +40,16 @@ export const colors = {
   mutedDim: "#918876",
   faint: "#867d6c",
 
-  // Faded Copper is the primary action; ink on it is near-Black at 6.0:1.
-  primary: "#a58763",
-  primaryDim: "#957a5b",
-  primaryGlow: "#c2a17a",
+  // Electric amber is the primary action; near-Black ink on it reads at 10:1.
+  primary: "#ffb020",
+  primaryDim: "#e09a10",
+  primaryGlow: "#ffc552",
   primaryFg: "#0e0b08",
 
   // One accent for everyone (discipline colour is retired on the web).
-  accent: "#a58763",
-  accentSoft: "rgba(165, 135, 99, 0.12)",
-  accentStrong: "rgba(165, 135, 99, 0.22)",
+  accent: "#ffb020",
+  accentSoft: "rgba(255, 176, 32, 0.12)",
+  accentStrong: "rgba(255, 176, 32, 0.22)",
 
   // Quiet secondary surface.
   secondary: "#1a1918",
@@ -74,16 +74,16 @@ export const colors = {
   successSoft: "rgba(198, 169, 127, 0.12)",
 
   // Source badges — copper for "your own material", then two steps of oak.
-  sourceLibrary: "#c2a17a",
+  sourceLibrary: "#ffc552",
   sourceGeneral: "#d5c9ae",
   sourceWeb: "#8e8574",
   // Signals "answered from your own files".
   leaf: "#c6a97f",
 
   // Selection is a copper role; Bone on it is still 10.3:1.
-  selection: "rgba(165, 135, 99, 0.3)",
+  selection: "rgba(255, 176, 32, 0.3)",
   // Chat background aura: copper blooming, settling into Graphite at the edge.
-  auraCore: "rgba(165, 135, 99, 0.06)",
+  auraCore: "rgba(255, 176, 32, 0.06)",
   auraEdge: "rgba(45, 45, 45, 0.5)",
 } as const;
 
