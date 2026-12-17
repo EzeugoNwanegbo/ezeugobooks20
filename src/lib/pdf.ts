@@ -225,21 +225,38 @@ export async function extractPdfText(
     const pageCount = pdf.numPages;
     let out = "";
 
-    for (let i = 1; i <= pageCount; i++) {
-      onStage?.(`pdf:reading-page-${i}/${pageCount}`);
-      onPage?.(i, pageCount);
-      const page = await pdf.getPage(i);
+    // Pages are read a few at a time: each one is a round trip to the pdf.js
+    // worker, and waiting for one before asking for the next left the worker
+    // idle between pages - the bulk of the wait on a long textbook. Results are
+    // still appended in page order. The window is kept small so a phone's
+    // memory holds only a handful of pages' text at once.
+    const readPage = async (n: number): Promise<string> => {
+      const page = await pdf!.getPage(n);
       const content = await page.getTextContent();
-      const pageText = content.items
+      page.cleanup();
+      return content.items
         .map((it: unknown) =>
           typeof (it as { str?: string }).str === "string" ? (it as { str: string }).str : "",
         )
         .join(" ");
-
-      out += `\n\n[Page ${i}]\n${pageText}`;
-      if (out.length >= maxChars) {
-        out = out.slice(0, maxChars) + "\n\n[...truncated]";
-        break;
+    };
+    // Wider on machines with memory to spare (laptops): more pages in flight
+    // keeps the pdf.js worker busier. Phones stay at 6.
+    const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 4;
+    const WINDOW = memory >= 8 ? 16 : memory >= 4 ? 10 : 6;
+    pages: for (let first = 1; first <= pageCount; first += WINDOW) {
+      const last = Math.min(pageCount, first + WINDOW - 1);
+      onStage?.(`pdf:reading-page-${first}/${pageCount}`);
+      const numbers = Array.from({ length: last - first + 1 }, (_, k) => first + k);
+      const texts = await Promise.all(numbers.map(readPage));
+      for (let k = 0; k < numbers.length; k += 1) {
+        const i = numbers[k]!;
+        onPage?.(i, pageCount);
+        out += `\n\n[Page ${i}]\n${texts[k]}`;
+        if (out.length >= maxChars) {
+          out = out.slice(0, maxChars) + "\n\n[...truncated]";
+          break pages;
+        }
       }
     }
 

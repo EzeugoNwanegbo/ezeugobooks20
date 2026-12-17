@@ -38,6 +38,80 @@ export function pageFromChunks(contents: string[], pdfPage: number): PageText {
   return { text, bookPage };
 }
 
+const STOP = new Set(
+  (
+    "about above after again also although among another because been before being below between " +
+    "both cannot could does doing down during each either else even every first from further have " +
+    "having here into itself just like many more most much must only other over same should " +
+    "since some such than that their them then there these they this those though through under " +
+    "until upon very were what when where whether which while whom whose will with within without " +
+    "would your page book answer source"
+  ).split(" "),
+);
+
+function terms(text: string): string[] {
+  return (
+    text
+      .normalize("NFKD")
+      .toLowerCase()
+      .match(/[a-z0-9]+/g) ?? []
+  ).filter((w) => w.length >= 4 && !STOP.has(w));
+}
+
+export type Range = { start: number; end: number };
+
+/**
+ * The sentences of `text` (one page) that say what `context` (the answer's
+ * words citing that page) says: the ones sharing the most distinctive words
+ * with it, rarer words counting more. Up to `max` passages, in page order;
+ * none when nothing on the page clearly matches. These are the page's own
+ * sentences, so they can be highlighted on the drawn PDF page too.
+ */
+export function relatedPassages(text: string, context: string, max = 3): Range[] {
+  const wanted = new Set(terms(context));
+  if (wanted.size === 0) return [];
+  const sentences: (Range & { words: Set<string> })[] = [];
+  for (const m of text.matchAll(/[^.!?\n]+(?:[.!?]+["')\]]*|\n|$)/g)) {
+    const raw = m[0];
+    const lead = raw.length - raw.trimStart().length;
+    const body = raw.trim();
+    if (body.length < 25) continue;
+    const start = (m.index ?? 0) + lead;
+    sentences.push({ start, end: start + body.length, words: new Set(terms(body)) });
+  }
+  if (sentences.length === 0) return [];
+  const df = new Map<string, number>();
+  for (const s of sentences) for (const w of s.words) df.set(w, (df.get(w) ?? 0) + 1);
+  const scored = sentences
+    .map((s) => {
+      let shared = 0;
+      let weight = 0;
+      for (const w of s.words) {
+        if (!wanted.has(w)) continue;
+        shared += 1;
+        weight += Math.log(1 + sentences.length / (df.get(w) ?? 1));
+      }
+      return { s, shared, score: weight / Math.sqrt(Math.max(4, s.words.size)) };
+    })
+    .filter((x) => x.shared >= 3)
+    .sort((a, b) => b.score - a.score);
+  if (scored.length === 0) return [];
+  const best = scored[0]!.score;
+  const picked = scored
+    .filter((x) => x.score >= best * 0.55)
+    .slice(0, max)
+    .map((x) => ({ start: x.s.start, end: x.s.end }))
+    .sort((a, b) => a.start - b.start);
+  // Neighbouring sentences read as one passage.
+  const merged: Range[] = [];
+  for (const r of picked) {
+    const last = merged[merged.length - 1];
+    if (last && /^[\s]*$/.test(text.slice(last.end, r.start))) last.end = r.end;
+    else merged.push({ ...r });
+  }
+  return merged;
+}
+
 /**
  * Where `quote` sits in `text`, comparing letters and digits only so OCR line
  * breaks, hyphenation and curly quotes do not hide a real match. "..." splits

@@ -28,6 +28,12 @@ export type Profile = {
   username?: string | null;
   username_set_at?: string | null;
   discoverable_by?: string | null;
+  // Textbook sharing (migration 20261216120000). Optional for the same reason:
+  // undefined until that migration is applied.
+  share_textbooks?: boolean;
+  // Phone (migration 20261216130000). Optional until applied.
+  phone?: string | null;
+  whatsapp_updates?: boolean;
 };
 
 type AuthContextValue = {

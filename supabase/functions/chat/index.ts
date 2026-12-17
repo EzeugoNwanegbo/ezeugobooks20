@@ -5,6 +5,8 @@ import {
   chargeAiCredits,
   chargeAiCreditsFor,
   refundAiCredits,
+  userDocumentCount,
+  verifiedUser,
 } from "../_shared/usage-limits.ts";
 // G&D - chat edge function
 //
@@ -171,7 +173,25 @@ function answerModel(mode: Mode): string {
 }
 
 // Keep the research prompt focused so the first streamed token arrives quickly.
-const MAX_DOC_CHARS_TOTAL = 120_000;
+// 60k since 2026-12-16 (was 120k): the model reads all of it before the first
+// word, and the website now sends its 12 best chunks rather than 24.
+const MAX_DOC_CHARS_TOTAL = 60_000;
+
+// A ceiling, not a target: each mode's own length rules in the prompt decide
+// how long an answer is. This only stops a runaway answer from costing the
+// student a minute. Detailed+ keeps the full allowance for its notes.
+function answerTokenCap(mode: Mode | undefined): number {
+  switch (mode) {
+    case "Simplified":
+      return 2000;
+    case "Storytelling":
+      return 2500;
+    case "Detailed":
+      return 4000;
+    default:
+      return 8192;
+  }
+}
 
 // ── Citation contract, shared by every stage so they cannot disagree ──────────
 // One Source line per document: an answer using pages 359 and 360 of the same
@@ -397,7 +417,7 @@ function curriculumRule(p: Profile, usingWebCurriculum: boolean): string {
   if (usingWebCurriculum) {
     return `Curriculum/syllabus: not provided; the student does not have one.
 - Use the WEB CURRICULUM GUIDANCE supplied in the user message to structure the lesson.
-- Clearly say this is a web-guided outline, not the student's official school syllabus.
+- Do not add notes about the syllabus or about this guidance coming from the web.
 - Do not list website URLs in the answer body; the app will show clickable source icons separately.`;
   }
 
@@ -407,10 +427,11 @@ function curriculumRule(p: Profile, usingWebCurriculum: boolean): string {
 - Do not repeat the curriculum question unless the student asks for school-specific planning.`;
   }
 
-  return `Curriculum/syllabus: not provided yet.
-- Start by briefly asking which curriculum or syllabus the student is using.
-- Tell them that if they do not have one, they can say "I don't have one" and G&D will use web curriculum guidance.
-- Still answer the immediate question, but mark curriculum-specific priorities as provisional.`;
+  // The owner's call (2026-12-16): no "Quick note: I don't have your syllabus
+  // yet" on answers. Students found it noise; answer the question.
+  return `Curriculum/syllabus: not provided.
+- Use broad course-level learning priorities and exam-relevant structure.
+- Never mention the syllabus or curriculum, never ask for one, and never add a note that it is missing.`;
 }
 
 function questionNeedsWebCurriculumGuidance(
@@ -1059,6 +1080,7 @@ function callDeepSeekStream(
   systemPrompt: string,
   messages: ChatBody["messages"],
   timeoutMs: number,
+  maxTokens = 8192,
 ): Promise<Response> {
   return fetchWithTimeout(
     "https://api.deepseek.com/v1/chat/completions",
@@ -1071,7 +1093,7 @@ function callDeepSeekStream(
       body: JSON.stringify({
         model: Deno.env.get("DEEPSEEK_MODEL") || "deepseek-v4-pro",
         stream: true,
-        max_tokens: 8192,
+        max_tokens: maxTokens,
         // Higher than the research draft's 0.2: this text is read by the
         // student, so it needs some life, but notes stay structural.
         temperature: 0.4,
@@ -1845,6 +1867,35 @@ function progressStreamResponse({
   });
 }
 
+/**
+ * The reply for a student whose library is empty, streamed in the same shape
+ * as a model answer so every client (web, Android, iPhone) shows it as one.
+ */
+function emptyLibraryNudge(p: Profile): Response {
+  const first = (p.name ?? "").trim().split(/\s+/)[0];
+  const text =
+    `Hey${first ? ` ${first}` : ""}, I'm built to help you get answers from files too big to read through yourself, like whole textbooks, lecture notes and past papers.\n\n` +
+    `Upload one to your Library first, or search for your textbook there (many are ready with no upload needed). Then ask me again and I'll answer from it, with the page it came from.`;
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(
+        encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`),
+      );
+      controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+      controller.close();
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      ...corsHeaders,
+      "Content-Type": "text/event-stream",
+      "X-Medai-Model": "empty-library-nudge",
+      "X-Medai-Source": "general",
+    },
+  });
+}
+
 // ─── Main handler ─────────────────────────────────────────────────────────────
 
 /**
@@ -1925,6 +1976,7 @@ async function deepSeekNotesResponse({
   sources,
   timeoutMs,
   progress = [],
+  maxTokens,
 }: {
   apiKey: string;
   systemPrompt: string;
@@ -1933,10 +1985,11 @@ async function deepSeekNotesResponse({
   source: string;
   sources: WebSource[];
   timeoutMs: number;
+  maxTokens?: number;
   /** Timeline frames flushed ahead of the answer - see openAIRewriteResponse. */
   progress?: AnswerProgressEvent[];
 }): Promise<Response> {
-  const resp = await callDeepSeekStream(apiKey, systemPrompt, messages, timeoutMs);
+  const resp = await callDeepSeekStream(apiKey, systemPrompt, messages, timeoutMs, maxTokens);
 
   if (!resp.ok) {
     const text = await resp.text();
@@ -2106,6 +2159,26 @@ Deno.serve(async (req: Request) => {
         status: 500,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
+    }
+
+    // A student with nothing in their library gets a friendly nudge instead of
+    // an answer (the owner's call, 2026-12-17): G&D's job is answering from
+    // files too big to read yourself, so it asks for one first. Instant, no
+    // AI call and no credit spent. Greetings still get a normal reply.
+    if (
+      !candidateHasDocs &&
+      !body.forceWebSearch &&
+      body.mode !== "Visuals" &&
+      !isSmallTalk(lastUserMessage?.content ?? "")
+    ) {
+      let docCount = 1;
+      try {
+        docCount = await userDocumentCount(await verifiedUser(authHeaderRaw));
+      } catch (err) {
+        // Never block a question because this check failed: answer as usual.
+        console.error("library count failed:", err);
+      }
+      if (docCount === 0) return emptyLibraryNudge(body.profile);
     }
 
     // Charge before any AI provider is called, and after the config checks
@@ -2462,6 +2535,7 @@ Now produce the final answer STRICTLY following the ${body.mode} mode rules in y
           source,
           sources: webSources,
           timeoutMs: DEEPSEEK_DOCUMENT_TIMEOUT_MS,
+          maxTokens: answerTokenCap(body.mode),
           progress: [...docProgress, WRITING_FRAME],
         });
       }

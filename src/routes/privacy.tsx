@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { BrandLogo } from "@/components/brand-mark";
 
 export const Route = createFileRoute("/privacy")({
   head: () => ({
@@ -10,7 +11,7 @@ export const Route = createFileRoute("/privacy")({
   component: PrivacyPage,
 });
 
-const EFFECTIVE_DATE = "27 May 2026";
+const EFFECTIVE_DATE = "16 December 2026";
 const CONTACT_EMAIL = "nwanegboezeugo@gmail.com";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -38,8 +39,8 @@ function PrivacyPage() {
       <div className="symbiote-blob blob-two" />
 
       <nav className="luxury-nav" aria-label="Primary navigation">
-        <Link to="/" className="luxury-logo">
-          G&D
+        <Link to="/" className="luxury-logo" aria-label="G&D home">
+          <BrandLogo size={28} />
         </Link>
         <Link to="/" className="gd-legal-back">
           Back to G&amp;D <span aria-hidden="true">↗</span>
@@ -107,6 +108,11 @@ function PrivacyPage() {
               {[
                 ["Account info", "Name, email address", "Authentication and personalisation"],
                 [
+                  "Phone number",
+                  "Your mobile number, given at sign-up",
+                  "Sending study tips and updates on WhatsApp (you can stop them anytime in Settings)",
+                ],
+                [
                   "Profile info",
                   "University, year, course, exam format, preferred mode",
                   "Tailoring AI responses to your study context",
@@ -115,6 +121,11 @@ function PrivacyPage() {
                   "Documents",
                   "Text extracted from uploaded PDFs and notes",
                   "Powering document search and AI answers",
+                ],
+                [
+                  "Shared textbooks",
+                  "Text of textbooks (100+ pages) you upload, only if you turn on textbook sharing",
+                  "Letting other students add the same book without uploading it; it is shared anonymously",
                 ],
                 ["Conversations", "Chat messages and AI responses", "Displaying your chat history"],
                 [

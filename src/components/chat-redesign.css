@@ -25,8 +25,8 @@
 .gd-input-box {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 12px 10px;
+  gap: 6px;
+  padding: 10px 12px 8px;
   border-radius: 18px;
   border: 1px solid var(--gd-line);
   background: var(--gd-surface);
@@ -108,16 +108,18 @@
 }
 .gd-input-text {
   width: 100%;
-  min-height: 52px;
-  max-height: 220px;
+  /* One line when empty; the chat page grows it with the text up to 200px. */
+  height: auto;
+  min-height: 0;
+  max-height: 200px;
   resize: none;
   border: 0;
   background: transparent;
   color: var(--gd-text);
   font: inherit;
-  font-size: 18px;
+  font-size: 17px;
   line-height: 1.5;
-  padding: 6px 4px;
+  padding: 4px;
   outline: none;
 }
 .gd-input-text::placeholder {
@@ -126,7 +128,6 @@
 @media (max-width: 640px) {
   .gd-input-text {
     font-size: 16px;
-    min-height: 44px;
   }
 }
 .gd-input-bottom {

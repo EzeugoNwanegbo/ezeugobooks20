@@ -52,7 +52,7 @@ import {
 } from "@/lib/gamification";
 import { isNativeApp } from "@/lib/native";
 import { lookupTerm, isTermLookupComplete, type TermLookupState } from "@/lib/term-lookup";
-import { embedQuery } from "@/lib/embeddings";
+import { embedQuery, prefetchQueryEmbedding } from "@/lib/embeddings";
 import { importChunk } from "@/lib/lazy-import";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -1002,6 +1002,15 @@ export function ChatPage() {
   const [loadingConvo, setLoadingConvo] = useState(false);
   const [mode, setMode] = useState<ChatMode>(normalizeChatMode(profile.preferred_mode));
   const [useLibrary, setUseLibrary] = useState(() => Boolean(user));
+
+  // Embed the question once the student pauses typing, so pressing send finds
+  // the embedding ready. Only when a library search would actually run.
+  useEffect(() => {
+    const text = input.trim();
+    if (!user || !useLibrary || text.length < 12) return;
+    const timer = window.setTimeout(() => prefetchQueryEmbedding(text), 450);
+    return () => window.clearTimeout(timer);
+  }, [input, user, useLibrary]);
   const [webSearch, setWebSearch] = useState(false);
   const [sourceMode, setSourceMode] = useState<SourceMode>(() =>
     user ? "My files only" : "General knowledge",
@@ -1033,6 +1042,22 @@ export function ChatPage() {
   const transcriptRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // Fit the box to its text whenever the text changes - typing, but also a
+  // send clearing it, a suggestion filling it, or a draft being restored.
+  // Sizing only on input left a tall empty box after every long message.
+  useLayoutEffect(() => {
+    const t = textareaRef.current;
+    if (!t) return;
+    // Empty: hand the height back to CSS (one line). Measuring an empty box
+    // measures its placeholder, which wraps tall if the box is narrow while
+    // the page is still laying out - that left a huge empty bar.
+    if (!input) {
+      t.style.height = "";
+      return;
+    }
+    t.style.height = "auto";
+    t.style.height = `${Math.min(t.scrollHeight, 200)}px`;
+  }, [input]);
   // "The next time messages land, JUMP to the bottom instead of animating."
   // Armed on mount and on every conversation switch; consumed once messages
   // actually exist, so a slow fetch still gets the jump rather than the slide.
@@ -2006,7 +2031,10 @@ export function ChatPage() {
             query_embedding: queryEmbedding,
             match_document_ids: documentIds,
             // Wider first-pass net so the right material reaches the AI up front.
-            match_count: manuallySelected ? 30 : 24,
+            // 12 (16 when files are picked by hand) since 2026-12-16, down from
+            // 24/30: the answer model reads every excerpt before it writes, so
+            // a smaller, better set reaches the first word much sooner.
+            match_count: manuallySelected ? 16 : 12,
           })
           .abortSignal(controller.signal),
         manuallySelected
@@ -2016,7 +2044,7 @@ export function ChatPage() {
                 query_terms: terms,
                 query_embedding: queryEmbedding,
                 match_discipline: null,
-                match_count: 12,
+                match_count: 6,
               })
               .abortSignal(controller.signal),
       ]);
@@ -2171,6 +2199,15 @@ export function ChatPage() {
     const requestController = new AbortController();
     chatAbortRef.current = requestController;
 
+    const manuallySelected = selectedDocs.length > 0;
+    // Search the library while the conversation row is created: the two don't
+    // depend on each other, and on a new chat the insert used to run first.
+    const contextPromise: Promise<ContextDocsResult> = webSearch
+      ? Promise.resolve({ docs: [], noLibraryMatch: false, noMatchScope: null })
+      : buildContextDocs(content, manuallySelected, requestController.signal);
+    // Settled here so an early return below never leaves it unhandled.
+    contextPromise.catch(() => {});
+
     const cid = await ensureConversation(content);
     if (!cid || requestController.signal.aborted) {
       if (requestController.signal.aborted) logTiming("response cancelled");
@@ -2189,12 +2226,9 @@ export function ChatPage() {
           content: suppressWebCurriculumForSpeed(message.content),
         }));
 
-    const manuallySelected = selectedDocs.length > 0;
     let contextResult: ContextDocsResult;
     try {
-      contextResult = webSearch
-        ? { docs: [], noLibraryMatch: false, noMatchScope: null }
-        : await buildContextDocs(content, manuallySelected, requestController.signal);
+      contextResult = await contextPromise;
     } catch (err) {
       if (requestController.signal.aborted || (err as Error).message === CHAT_CANCELLED) {
         logTiming("response cancelled");
@@ -3091,12 +3125,6 @@ export function ChatPage() {
                   rows={1}
                   placeholder="Ask anything about your books"
                   className="gd-composer-field gd-input-text"
-                  style={{ height: "auto" }}
-                  onInput={(e) => {
-                    const t = e.currentTarget;
-                    t.style.height = "auto";
-                    t.style.height = Math.min(t.scrollHeight, 200) + "px";
-                  }}
                 />
                 <div className="gd-input-bottom">
                   <ComposerPlusMenu
@@ -4530,6 +4558,13 @@ function MessageBody({
   const [isEditing, setIsEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(msg.content);
   const editTextareaRef = useRef<HTMLTextAreaElement>(null);
+  // Open the edit box at the size of the message being edited, not one line.
+  useLayoutEffect(() => {
+    const t = editTextareaRef.current;
+    if (!t) return;
+    t.style.height = "auto";
+    t.style.height = `${Math.min(t.scrollHeight, 240)}px`;
+  }, [editDraft, isEditing]);
   const [inlineThreads, setInlineThreads] = useState<InlineThread[]>([]);
   const [inlineComposer, setInlineComposer] = useState<InlineComposerState | null>(null);
   const [inlineInput, setInlineInput] = useState("");
@@ -4847,7 +4882,7 @@ function MessageBody({
         className={
           placement === "floating"
             ? "ai-inline-composer fixed z-50 hidden w-[320px] flex-col gap-1.5 rounded-xl border border-border/70 bg-background/95 p-2 shadow-[0_18px_50px_rgba(0,0,0,0.16)] backdrop-blur-xl md:flex"
-            : "ai-inline-composer my-3 flex max-h-[42dvh] w-full flex-col gap-1.5 rounded-2xl border border-border/70 bg-background/95 p-2 shadow-[0_12px_34px_rgba(0,0,0,0.14)] backdrop-blur-xl md:hidden"
+            : "ai-inline-composer my-3 flex max-h-[42dvh] w-full flex-col gap-1.5 rounded-2xl border border-border/70 bg-background/95 p-2 shadow-[0_12px_34px_rgba(0,0,0,0.14)] backdrop-blur-xl md:max-w-xl"
         }
       >
         <div className="max-h-16 overflow-y-auto border-b border-border/50 px-2 py-1 text-[11px] italic leading-normal text-muted-foreground select-none">
@@ -4878,7 +4913,12 @@ function MessageBody({
             <Scissors className="h-3.5 w-3.5" />
           </button>
           <input
-            autoFocus={placement === "floating"}
+            // Ready to type on a laptop; on a phone the keyboard waits for a tap
+            // so it does not cover the line the student just picked.
+            autoFocus={
+              placement === "floating" ||
+              (typeof window !== "undefined" && !window.matchMedia?.("(pointer: coarse)").matches)
+            }
             value={inlineInput}
             onChange={(event) => setInlineInput(event.target.value)}
             placeholder="Ask about this..."
@@ -5209,7 +5249,9 @@ function MessageBody({
     }
 
     return (
-      <div className="group/user flex items-start gap-2">
+      // Right-aligned and only as wide as the message: a short question is a
+      // short bubble, not a bar across the whole screen.
+      <div className="group/user flex items-start justify-end gap-2">
         {canEdit && onEditUserMessage && (
           <button
             type="button"
@@ -5221,7 +5263,7 @@ function MessageBody({
             <Pencil className="h-3.5 w-3.5" />
           </button>
         )}
-        <div className="max-w-[760px] flex-1 rounded-2xl border border-border/60 bg-foreground/[0.02] px-4 py-3 text-[15px] leading-relaxed text-foreground break-words">
+        <div className="min-w-0 max-w-[min(760px,85%)] whitespace-pre-wrap rounded-2xl rounded-br-md border border-border/60 bg-foreground/[0.04] px-4 py-2.5 text-[15px] leading-relaxed text-foreground break-words">
           {msg.content}
         </div>
       </div>
@@ -5320,68 +5362,6 @@ function MessageBody({
               </div>
             ) : null}
           </div>
-        )}
-        {inlineComposer && (
-          <form
-            ref={inlineComposerRef}
-            onSubmit={submitInlinePrompt}
-            style={{ top: inlineComposer.top, left: inlineComposer.left }}
-            className="ai-inline-composer fixed z-50 hidden w-[320px] flex-col gap-1.5 rounded-xl border border-border/70 bg-background/95 p-2 shadow-[0_18px_50px_rgba(0,0,0,0.16)] backdrop-blur-xl md:flex"
-          >
-            <div className="text-[11px] text-muted-foreground px-2 py-1 max-h-16 overflow-y-auto border-b border-border/50 italic select-none leading-normal">
-              "{inlineComposer.selectedText.replace(/—/g, " - ")}"
-            </div>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                title="Copy selection"
-                aria-label="Copy selection"
-                onPointerDown={(event) => event.preventDefault()}
-                onClick={() => void copyInlineSelection()}
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
-              >
-                <Copy className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                title={
-                  inlineComposer.canCut ? "Cut selection" : "Cut is only available in editable text"
-                }
-                aria-label="Cut selection"
-                onPointerDown={(event) => event.preventDefault()}
-                onClick={cutInlineSelection}
-                disabled={!inlineComposer.canCut}
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground disabled:cursor-not-allowed disabled:opacity-35"
-              >
-                <Scissors className="h-3.5 w-3.5" />
-              </button>
-              <input
-                autoFocus
-                value={inlineInput}
-                onChange={(event) => setInlineInput(event.target.value)}
-                placeholder="Ask about this..."
-                className="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 text-sm text-foreground outline-none placeholder:text-muted-foreground"
-              />
-              <button
-                type="submit"
-                title="Send inline question"
-                aria-label="Send inline question"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-45"
-                disabled={!inlineInput.trim()}
-              >
-                <Send className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                title="Dismiss"
-                aria-label="Dismiss"
-                onClick={closeInlineComposer}
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </form>
         )}
         {sourcePages.length > 0 && <AnswerSources pages={sourcePages} profile={profile} />}
         {displayContent && !streaming && (

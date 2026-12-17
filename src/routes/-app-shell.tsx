@@ -58,6 +58,7 @@ import { useCookies, onCookieDialogRequested, onOutOfCookies } from "@/lib/cooki
 import { takeRankCelebration } from "@/lib/progression-moments";
 import { useAuth } from "@/lib/auth-context";
 import { isGuestUser } from "@/lib/guest-session";
+import { setTextbookSharing, SHARE_BONUS_PER_DAY } from "@/lib/textbook-sharing";
 import { socialEnabled } from "@/lib/social";
 import { rememberRoute } from "@/lib/last-route";
 import {
@@ -69,6 +70,7 @@ import {
 import { getCached, setCached } from "@/lib/data-cache";
 import { supabase } from "@/integrations/supabase/client";
 import "./app-shell.css";
+import { BrandLogo, BrandMark } from "@/components/brand-mark";
 
 type ConversationRow = {
   id: string;
@@ -113,6 +115,40 @@ function AppLayout() {
   const { user, profile, loading, authError, refreshProfile, signOut } = useAuth();
   const isGuest = isGuestUser(user);
   const navigate = useNavigate();
+
+  // Textbook sharing reminder: once per visit for anyone who hasn't switched it
+  // on (the owner's call: tell them about the bonus at every sign-in).
+  // `=== false` on purpose - undefined means the column doesn't exist yet.
+  useEffect(() => {
+    if (!user || isGuest || !profile?.onboarded || profile.share_textbooks !== false) return;
+    const key = `gd_share_nudge_${user.id}`;
+    try {
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, "1");
+    } catch {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      toast(`Get +${SHARE_BONUS_PER_DAY} AI credits every day`, {
+        description:
+          "Share the textbooks you upload so other students don't have to. Never your notes, and it's anonymous.",
+        duration: 12000,
+        action: {
+          label: "Turn on",
+          onClick: async () => {
+            const error = await setTextbookSharing(true);
+            if (error) {
+              toast.error(error);
+              return;
+            }
+            await refreshProfile();
+            toast.success(`Sharing is on - +${SHARE_BONUS_PER_DAY} AI credits every day.`);
+          },
+        },
+      });
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [user, isGuest, profile?.onboarded, profile?.share_textbooks, refreshProfile]);
   const location = useLocation();
   const search = useSearch({ strict: false }) as { c?: string };
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(readStoredSidebarCollapsed);
@@ -616,12 +652,12 @@ function AppLayout() {
               aria-label="Expand sidebar"
               aria-expanded={false}
             >
-              G&amp;D
+              <BrandMark size={28} />
             </button>
           ) : (
             <>
               <Link to="/app/chat" className="gd-sb-wordmark" aria-label="G&D home">
-                G&amp;D
+                <BrandLogo size={28} />
               </Link>
               {variant === "desktop" ? (
                 <button
@@ -889,8 +925,8 @@ function AppLayout() {
         >
           {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>
-        <Link to="/app/chat" className="gd-shell-mobile-brand luxury-brand-text small">
-          G&D
+        <Link to="/app/chat" className="gd-shell-mobile-brand" aria-label="G&D home">
+          <BrandLogo size={26} />
         </Link>
         <div className="flex items-center gap-1.5">
           {/* On a phone this is THE meter: it is pinned to the top of the

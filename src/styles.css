@@ -4083,3 +4083,18 @@ html.gd-low-power [style*="gd-dot-wave"] {
 .gd-legal-footer a:hover {
   color: var(--foreground);
 }
+
+/* Shared G&D logo: copper tile + letters (src/components/brand-mark.tsx). */
+.gd-brand-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55em;
+  color: var(--foreground);
+  line-height: 0;
+}
+.gd-brand-logo svg {
+  flex: none;
+}
+.gd-sb-logo svg {
+  display: block;
+}

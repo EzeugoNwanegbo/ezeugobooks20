@@ -7,7 +7,9 @@
 //   Uploads keep text only, so this is what exists for every file.
 // - Page: when the student opens their own copy of the PDF ("Open the full PDF
 //   here"), pdf.js draws the actual page and the highlight is placed from that
-//   page's text layer. The file stays on the device; nothing is uploaded.
+//   page's text layer. The file stays on the device; nothing is uploaded. This
+//   browser remembers it (local-pdfs.ts), so every later citation from that
+//   book opens straight onto the real page.
 // A highlight is drawn only where the quoted words are found exactly. Never a
 // guess.
 
@@ -24,6 +26,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "@/components/ui/drawer";
+import { relatedPassages, type Range } from "@/lib/page-text-match";
 import {
   findFile,
   findQuote,
@@ -31,6 +34,7 @@ import {
   type LibraryFile,
   type PageText,
 } from "@/lib/page-text";
+import { forgetLocalPdf, loadLocalPdf, saveLocalPdf } from "@/lib/local-pdfs";
 import type { HighlightRect, RenderablePdf } from "@/lib/pdf-render";
 import { citationText, displayTitle, type SourcePage } from "@/lib/source-pages";
 import "./page-reader.css";
@@ -131,8 +135,9 @@ export function PageReaderPanel() {
   );
 }
 
-// Files the student opened in this session, by library file id. Kept in memory
-// only, so stepping between pages of the same book does not ask again.
+// Files open in this session, by library file name, so stepping between pages
+// of the same book does not re-read storage. The bytes themselves are
+// remembered across visits by local-pdfs.ts.
 const openedPdfs = new Map<string, RenderablePdf>();
 
 function ReaderBody({
@@ -151,6 +156,8 @@ function ReaderBody({
   const [failed, setFailed] = useState(false);
   const [pdf, setPdf] = useState<RenderablePdf | null>(null);
   const [opening, setOpening] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [showText, setShowText] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const headingRef = useRef<HTMLSpanElement>(null);
 
@@ -164,14 +171,34 @@ function ReaderBody({
         const found = await findFile(page.doc);
         if (!live) return;
         setFile(found);
-        setPdf(found ? (openedPdfs.get(found.id) ?? null) : null);
+        const inMemory = found ? (openedPdfs.get(found.file_name) ?? null) : null;
+        setPdf(inMemory);
         if (!found) return;
+        if (!inMemory) void restorePdf(found);
         const loaded = await loadPageText(found.id, page.pdf);
         if (live) setText(loaded);
       } catch {
         if (live) setFailed(true);
       }
     })();
+    // A PDF this browser remembers from an earlier visit: open it without
+    // asking, so the real page shows on its own.
+    async function restorePdf(found: LibraryFile) {
+      setRestoring(true);
+      try {
+        const bytes = await loadLocalPdf(found.file_name);
+        if (!bytes || !live) return;
+        const { openPdfBytes } = await import("@/lib/pdf-render");
+        const doc = await openPdfBytes(bytes);
+        openedPdfs.set(found.file_name, doc);
+        if (live) setPdf(doc);
+      } catch {
+        // A remembered file that no longer opens is dropped, not retried.
+        void forgetLocalPdf(found.file_name);
+      } finally {
+        if (live) setRestoring(false);
+      }
+    }
     return () => {
       live = false;
     };
@@ -205,8 +232,12 @@ function ReaderBody({
         toast.error(`That PDF has ${doc.numPages} pages, so it can't be this file.`);
         return;
       }
-      openedPdfs.set(file.id, doc);
+      openedPdfs.set(file.file_name, doc);
       setPdf(doc);
+      setShowText(false);
+      if (await saveLocalPdf(file.file_name, picked)) {
+        toast.success("Saved on this computer. Pages from this book will open here from now on.");
+      }
     } catch {
       toast.error("Couldn't open that file as a PDF.");
     } finally {
@@ -264,14 +295,18 @@ function ReaderBody({
         </p>
       ) : failed ? (
         <p className="gd-reader-note">Couldn&apos;t load this page. Check your connection.</p>
-      ) : pdf && file ? (
+      ) : pdf && file && !showText ? (
         <PdfPage
           key={`${file.id}#${page.pdf}`}
           pdf={pdf}
           pageNumber={page.pdf}
-          quotes={page.quotes}
+          page={page}
           storedText={text?.text ?? ""}
         />
+      ) : restoring && !showText ? (
+        <div className="gd-paper" aria-busy="true">
+          <p className="gd-paper-empty">Opening your PDF…</p>
+        </div>
       ) : (
         <TextPage key={`${page.doc}#${page.pdf}`} page={page} text={text} bookPage={bookPage} />
       )}
@@ -289,16 +324,28 @@ function ReaderBody({
               onChange={(e) => void openPdf(e.target.files?.[0])}
             />
             {pdf ? (
-              <button
-                type="button"
-                className="gd-reader-btn"
-                onClick={() => {
-                  openedPdfs.delete(file.id);
-                  setPdf(null);
-                }}
-              >
-                Show page text
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="gd-reader-btn"
+                  data-primary={showText ? "" : undefined}
+                  onClick={() => setShowText((v) => !v)}
+                >
+                  {showText ? "Show the real page" : "Show page text"}
+                </button>
+                <button
+                  type="button"
+                  className="gd-reader-btn"
+                  onClick={() => {
+                    openedPdfs.delete(file.file_name);
+                    void forgetLocalPdf(file.file_name);
+                    setPdf(null);
+                    toast.success("Removed from this computer");
+                  }}
+                >
+                  Forget this PDF
+                </button>
+              </>
             ) : (
               <button
                 type="button"
@@ -335,14 +382,8 @@ function TextPage({
   text: PageText | null;
   bookPage: number | null;
 }) {
-  const range = useMemo(() => {
-    if (!text?.text) return null;
-    for (const quote of page.quotes) {
-      const found = findQuote(text.text, quote);
-      if (found) return found;
-    }
-    return null;
-  }, [text, page.quotes]);
+  const { ranges, exact } = useHighlights(text?.text ?? "", page);
+  const range = ranges[0] ?? null;
   const markRef = useRef<HTMLElement>(null);
   useEffect(() => {
     // Only brings the passage into view when it is off-screen, and never
@@ -387,32 +428,53 @@ function TextPage({
         </div>
         {paragraphs.map((p) => {
           const body = flat.slice(p.start, p.end);
-          if (!range || range.end <= p.start || range.start >= p.end) {
-            return <p key={p.start}>{body}</p>;
-          }
-          const from = Math.max(range.start, p.start) - p.start;
-          const to = Math.min(range.end, p.end) - p.start;
-          const first = !markPlaced;
-          markPlaced = true;
-          return (
-            <p key={p.start}>
-              {body.slice(0, from)}
-              <mark ref={first ? markRef : undefined} className="gd-hl">
+          const inside = ranges.filter((r) => r.end > p.start && r.start < p.end);
+          if (inside.length === 0) return <p key={p.start}>{body}</p>;
+          const pieces: ReactNode[] = [];
+          let at = 0;
+          for (const r of inside) {
+            const from = Math.max(r.start, p.start) - p.start;
+            const to = Math.min(r.end, p.end) - p.start;
+            if (from > at) pieces.push(body.slice(at, from));
+            const first = !markPlaced;
+            markPlaced = true;
+            pieces.push(
+              <mark key={from} ref={first ? markRef : undefined} className="gd-hl">
                 {body.slice(from, to)}
-              </mark>
-              {body.slice(to)}
-            </p>
-          );
+              </mark>,
+            );
+            at = to;
+          }
+          pieces.push(body.slice(at));
+          return <p key={p.start}>{pieces}</p>;
         })}
       </div>
       <p className="gd-reader-note">
         {range
-          ? "The text of this page from your file, with the passage the answer quoted."
+          ? exact
+            ? "The text of this page from your file, with the passage the answer quoted."
+            : "The text of this page from your file. Highlighted: the sentences the answer drew on."
           : "The text of this page from your file."}{" "}
         Figures and layout aren&apos;t stored. Open your PDF to see the page itself.
       </p>
     </>
   );
+}
+
+/**
+ * What to highlight on a page: the answer's exact quotes when they are on it
+ * (exact), otherwise up to three of the page's sentences that best match what
+ * the answer said from this page.
+ */
+function useHighlights(text: string, page: SourcePage): { ranges: Range[]; exact: boolean } {
+  return useMemo(() => {
+    if (!text) return { ranges: [], exact: false };
+    for (const quote of page.quotes) {
+      const found = findQuote(text, quote);
+      if (found) return { ranges: [found], exact: true };
+    }
+    return { ranges: relatedPassages(text, page.context), exact: false };
+  }, [text, page.quotes, page.context]);
 }
 
 function squash(text: string): string {
@@ -425,14 +487,22 @@ function squash(text: string): string {
 function PdfPage({
   pdf,
   pageNumber,
-  quotes,
+  page,
   storedText,
 }: {
   pdf: RenderablePdf;
   pageNumber: number;
-  quotes: string[];
+  page: SourcePage;
   storedText: string;
 }) {
+  // The answer's exact quotes when they are on the page; otherwise the
+  // page's own sentences that match what the answer said, found in the stored
+  // text and then located on the drawn page.
+  const { ranges, exact } = useHighlights(storedText, page);
+  const quotes = useMemo(
+    () => (exact ? page.quotes : ranges.map((r) => storedText.slice(r.start, r.end))),
+    [exact, page.quotes, ranges, storedText],
+  );
   const wrapRef = useRef<HTMLDivElement>(null);
   const [rects, setRects] = useState<HighlightRect[]>([]);
   const [status, setStatus] = useState<"drawing" | "ready" | "mismatch" | "error">("drawing");
@@ -457,7 +527,7 @@ function PdfPage({
         const render = renderPdfPage(pdf, pageNumber, canvas, width);
         cancel = render.cancel;
         const [found] = await Promise.all([
-          findQuoteOnPage(pdf, pageNumber, quotes, width),
+          findQuoteOnPage(pdf, pageNumber, quotes, width, !exact),
           render.done,
         ]);
         if (!live) return;
@@ -485,7 +555,7 @@ function PdfPage({
       live = false;
       cancel();
     };
-  }, [pdf, pageNumber, quotes, storedText]);
+  }, [pdf, pageNumber, quotes, storedText, exact]);
 
   return (
     <>
@@ -513,8 +583,10 @@ function PdfPage({
             : status === "mismatch"
               ? "This page doesn't match the text G&D has for this file. Check you opened the same book."
               : rects.length
-                ? "The page from your PDF, with the passage the answer quoted."
-                : "The page from your PDF. The quoted words weren't found on it exactly, so nothing is highlighted."}
+                ? exact
+                  ? "The page from your PDF, with the passage the answer quoted."
+                  : "The page from your PDF. Highlighted: the sentences the answer drew on."
+                : "The page from your PDF. Nothing on it clearly matches the answer's words, so nothing is highlighted."}
       </p>
     </>
   );

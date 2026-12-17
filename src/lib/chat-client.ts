@@ -219,7 +219,10 @@ export async function streamChat({
         interlink,
         // JSON.stringify drops undefined keys, so an unflagged request carries
         // no trace of this at all.
-        singleHop: (singleHop ?? singleHopOverride()) === true ? true : undefined,
+        // ON by default since 2026-12-16: the owner compared both and chose
+        // the one-pass answer for speed. localStorage.gd_single_hop = "0"
+        // (or an explicit false) still brings back the two-hop path.
+        singleHop: (singleHop ?? singleHopOverride() ?? true) === true ? true : undefined,
       }),
     });
   } catch (err) {

@@ -1,4 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent } from "react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
@@ -51,6 +59,13 @@ import {
   Pencil,
 } from "lucide-react";
 import { displayTitle } from "@/lib/source-pages";
+import { TextbookSearch } from "@/components/textbook-search";
+import {
+  addSharedTextbook,
+  sharedMatchFor,
+  shareMyTextbook,
+  textbookKey,
+} from "@/lib/textbook-sharing";
 import { LoadingDots } from "@/components/loading-dots";
 import "@/study-pages.css";
 
@@ -149,13 +164,30 @@ async function upsertChunkBatch(rows: ChunkRow[], attempt = 0): Promise<string |
  * Write every chunk of one document. Reports how many landed and the first
  * failure, so the caller can mark the document honestly instead of guessing.
  */
+function formatEta(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.round(seconds / 60);
+  return minutes === 1 ? "1 min" : `${minutes} min`;
+}
+
 async function writeAllChunks(
   rows: ChunkRow[],
+  onProgress?: (saved: number, total: number) => void,
 ): Promise<{ written: number; error: string | null }> {
   const batches: ChunkRow[][] = [];
   for (let i = 0; i < rows.length; i += CHUNK_BATCH) batches.push(rows.slice(i, i + CHUNK_BATCH));
 
-  const results = await Promise.all(batches.map((batch) => upsertChunkBatch(batch)));
+  let landed = 0;
+  onProgress?.(0, rows.length);
+  const results = await Promise.all(
+    batches.map((batch) =>
+      upsertChunkBatch(batch).then((result) => {
+        landed += batch.length;
+        onProgress?.(landed, rows.length);
+        return result;
+      }),
+    ),
+  );
 
   let written = 0;
   let error: string | null = null;
@@ -267,7 +299,7 @@ export function LibraryPage() {
   // No `profile` here on purpose: this page used to read profile.discipline to
   // decide which shared-library books a student was allowed to see. That
   // demarcation is gone, so the library needs nothing from the profile at all.
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const navigate = useNavigate();
   const [folders, setFolders] = useState<FolderRow[]>([]);
   const [docs, setDocs] = useState<DocRow[]>([]);
@@ -282,12 +314,39 @@ export function LibraryPage() {
   // Determinate progress for the upload bar: percent + a "page 12 of 230"
   // style count. Null percent renders the bar as an indeterminate pulse for
   // stages with no measurable progress (engine load, embedding, saving).
-  const [uploadBar, setUploadBar] = useState<{ percent: number | null; label: string } | null>(
-    null,
-  );
+  const [uploadBar, setUploadBarState] = useState<{
+    percent: number | null;
+    label: string;
+    /** Seconds left in this stage, once there is enough progress to judge. */
+    eta?: number | null;
+  } | null>(null);
+  // Every progress update goes through here so the bar can say how long is
+  // left: a stage's start time is remembered by its label (numbers ignored),
+  // and the time so far is scaled by the share still to do.
+  const barStageRef = useRef<{ key: string; start: number } | null>(null);
+  const setUploadBar = (bar: { percent: number | null; label: string } | null) => {
+    if (!bar) {
+      barStageRef.current = null;
+      setUploadBarState(null);
+      return;
+    }
+    const key = bar.label.replace(/\d+/g, "#");
+    const now = performance.now();
+    if (!barStageRef.current || barStageRef.current.key !== key) {
+      barStageRef.current = { key, start: now };
+    }
+    let eta: number | null = null;
+    if (bar.percent != null && bar.percent >= 3 && bar.percent < 100) {
+      const elapsed = (now - barStageRef.current.start) / 1000;
+      if (elapsed >= 2)
+        eta = Math.max(1, Math.round((elapsed * (100 - bar.percent)) / bar.percent));
+    }
+    setUploadBarState({ ...bar, eta });
+  };
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({});
   const [serverOcr, setServerOcr] = useState<Record<string, ServerOcrEntry>>({});
-  const [pendingBatch, setPendingBatch] = useState<ProcessedFile[] | null>(null);
+  const [pendingBatchState, setPendingBatch] = useState<ProcessedFile[] | null>(null);
+  const pendingBatch = pendingBatchState;
   const [chosenFolder, setChosenFolder] = useState<string>("");
   const [newFolderName, setNewFolderName] = useState<string>("");
   const [saving, setSaving] = useState(false);
@@ -307,6 +366,44 @@ export function LibraryPage() {
   // ("all" | "__none" | a folder id). Replaces the old per-folder accordion
   // as the way documents are scoped on screen.
   const [activeFolder, setActiveFolder] = useState<string>("all");
+
+  // "Save to": the folder new uploads (and added textbooks) go into. Chosen
+  // before or during an upload - saving reads it when it starts, through the
+  // refs, so a choice made while pages are still being read is honoured.
+  const [saveFolder, setSaveFolder] = useState<string>("__none");
+  const [saveFolderName, setSaveFolderName] = useState("");
+  const saveFolderRef = useRef(saveFolder);
+  const saveFolderNameRef = useRef(saveFolderName);
+  saveFolderRef.current = saveFolder;
+  saveFolderNameRef.current = saveFolderName;
+  // Opening a folder makes it the default destination.
+  useEffect(() => {
+    if (activeFolder !== "all" && activeFolder !== "__none") setSaveFolder(activeFolder);
+  }, [activeFolder]);
+  const pickerFolderId = () =>
+    saveFolder !== "__none" && saveFolder !== "__new" ? saveFolder : null;
+  // The folder id to save into right now, creating a new folder if asked.
+  const resolvePickerFolder = async (): Promise<string | null> => {
+    const choice = saveFolderRef.current;
+    if (choice === "__none") return null;
+    if (choice !== "__new") return choice;
+    const name = saveFolderNameRef.current.trim();
+    if (!name || !user) return null;
+    const existing = folders.find((f) => f.name.toLowerCase() === name.toLowerCase());
+    if (existing) return existing.id;
+    const { data, error } = await supabase
+      .from("folders")
+      .insert({ user_id: user.id, name })
+      .select("id")
+      .single();
+    if (error) {
+      toast.error(`Couldn't create "${name}" - saved without a folder.`);
+      return null;
+    }
+    setSaveFolder(data.id);
+    setSaveFolderName("");
+    return data.id;
+  };
   const fileRef = useRef<HTMLInputElement>(null);
   // The daily upload allowance, shown as an earned expansion and enforced in
   // onUploadFiles. Counted in files, not in drops: a folder of ten spends ten.
@@ -854,8 +951,71 @@ export function LibraryPage() {
 
   // Process one or more selected files in sequence, then open a single folder
   // assignment modal for the whole batch.
-  const onUploadFiles = async (files: File[]) => {
+  const onUploadFiles = async (
+    files: File[],
+    opts: { allowDuplicate?: boolean; skipShared?: boolean } = {},
+  ) => {
     if (!user || files.length === 0) return;
+
+    // The same book twice in one library: skip it, with a way to insist. Name
+    // based (ignoring "-1" re-download tails and library-site suffixes), so it
+    // answers before any processing starts.
+    if (!opts.allowDuplicate) {
+      const have = new Set(docs.map((d) => textbookKey(d.file_name)));
+      const dupes = files.filter((f) => {
+        const key = textbookKey(f.name.replace(/[-_ ]\(?\d\)?(\.[a-z]+)$/i, "$1"));
+        return key.length >= 4 && (have.has(key) || have.has(textbookKey(f.name)));
+      });
+      if (dupes.length) {
+        files = files.filter((f) => !dupes.includes(f));
+        toast.info(
+          dupes.length === 1
+            ? `"${displayTitle(dupes[0]!.name)}" is already in your library`
+            : `${dupes.length} of these files are already in your library`,
+          {
+            description: "Skipped, so your library doesn't fill up with copies.",
+            action: {
+              label: "Upload anyway",
+              onClick: () => void onUploadFiles(dupes, { ...opts, allowDuplicate: true }),
+            },
+          },
+        );
+        if (fileRef.current) fileRef.current.value = "";
+        if (files.length === 0) return;
+      }
+    }
+
+    // A textbook another student already shared: add G&D's copy instantly
+    // instead of reading the whole file again.
+    if (!opts.skipShared && !isGuestUser(user)) {
+      const matches = await Promise.all(
+        files.map((f) =>
+          /\.pdf$/i.test(f.name) ? sharedMatchFor(f.name).catch(() => null) : null,
+        ),
+      );
+      const instant = files.flatMap((f, i) => (matches[i] ? [{ file: f, book: matches[i]! }] : []));
+      if (instant.length) {
+        files = files.filter((_, i) => !matches[i]);
+        for (const { file, book } of instant) {
+          try {
+            await addSharedTextbook(book.id);
+            toast.success(`"${displayTitle(book.file_name)}" is already on G&D - added instantly`, {
+              description: "No upload needed. It's ready to study.",
+              action: {
+                label: "Use my own copy",
+                onClick: () =>
+                  void onUploadFiles([file], { allowDuplicate: true, skipShared: true }),
+              },
+            });
+          } catch {
+            files.push(file);
+          }
+        }
+        await refresh();
+        if (fileRef.current) fileRef.current.value = "";
+        if (files.length === 0) return;
+      }
+    }
     // Guests get a small trial library; processing + embeddings cost real money,
     // so the full library needs an account.
     if (isGuestUser(user)) {
@@ -935,12 +1095,34 @@ export function LibraryPage() {
     // Spend the allowance on what actually made it through. A file that failed
     // to extract cost the student nothing, so it must not cost them an upload.
     if (user) setUploadsToday(recordUploads(user.id, processed.length));
+    // Save straight away into the folder being viewed (or Uncategorised)
+    // rather than waiting on a folder popup; the file can be moved later from
+    // its ⋯ menu. While another save is still running, fall back to the popup
+    // so this batch is not dropped.
+    if (!saving) {
+      // Marked as saving now, so the panel goes straight from reading to
+      // saving without flashing back to the empty dropzone in between.
+      setSaving(true);
+      setUploadBar({ percent: 0, label: "Saving to your library" });
+      const folder = await resolvePickerFolder();
+      setSaving(false);
+      void confirmAssign(false, processed, folder);
+      return;
+    }
     setPendingBatch(processed);
     setChosenFolder("__none");
     setNewFolderName("");
   };
 
-  const confirmAssign = async (thenChat = false) => {
+  // `batch` and `folder` are given when a finished upload saves on its own
+  // (no folder popup to wait on); the popup path leaves them out and reads
+  // its own state.
+  const confirmAssign = async (
+    thenChat = false,
+    batchOverride?: ProcessedFile[],
+    folderOverride?: string | null,
+  ) => {
+    const pendingBatch = batchOverride ?? pendingBatchState;
     if (!user || !pendingBatch || pendingBatch.length === 0 || saving) return;
     setSaving(true);
     // TEMP diagnostic timing: find which save phase is slow. Remove once fixed.
@@ -953,7 +1135,9 @@ export function LibraryPage() {
     };
     let folderId: string | null = null;
     try {
-      if (chosenFolder === "__new") {
+      if (folderOverride !== undefined) {
+        folderId = folderOverride;
+      } else if (chosenFolder === "__new") {
         const name = newFolderName.trim();
         if (!name) {
           toast.error("Give the folder a name");
@@ -986,6 +1170,7 @@ export function LibraryPage() {
       // brokenFiles and is reported by name.
       let firstReadyDocId: string | null = null;
       const readyNames: string[] = [];
+      const savedDocIds: string[] = [];
       const brokenFiles: { fileName: string; reason: string }[] = [];
       let dedupedCount = 0;
       // Asked once, here, and then used for the whole batch rather than
@@ -1170,7 +1355,15 @@ export function LibraryPage() {
           }));
 
           const tChunks = performance.now();
-          const write = await writeAllChunks(rows);
+          const write = await writeAllChunks(rows, (done, total) =>
+            setUploadBar({
+              percent: total ? Math.round((done / total) * 100) : 100,
+              label:
+                pendingBatch.length > 1
+                  ? `Saving "${displayTitle(item.fileName)}" to your library`
+                  : "Saving to your library",
+            }),
+          );
           mark(`chunk-insert(${write.written}/${rows.length})`, tChunks);
 
           if (write.error) {
@@ -1229,6 +1422,7 @@ export function LibraryPage() {
         }
 
         readyNames.push(item.fileName);
+        savedDocIds.push(doc.id);
         if (!firstReadyDocId) firstReadyDocId = doc.id;
         // Everything above committed and the row says 'ready', so this document
         // is genuinely offerable. contentHash is required too: it is null
@@ -1241,9 +1435,25 @@ export function LibraryPage() {
 
       const savedCount = readyNames.length;
 
+      // Opted-in students' textbooks go to the shared library (the server
+      // checks the 100-page rule and skips books G&D already has).
+      if (profile?.share_textbooks && savedDocIds.length) {
+        void Promise.all(savedDocIds.map((id) => shareMyTextbook(id).catch(() => false))).then(
+          (shared) => {
+            if (shared.some(Boolean)) {
+              toast.success("Shared with other G&D students", {
+                description: "Thanks - the next student won't have to upload it.",
+              });
+            }
+          },
+        );
+      }
+
       if (savedCount > 0) {
         toast.success(
-          savedCount === 1 ? `Added "${readyNames[0]}"` : `Added ${savedCount} files`,
+          savedCount === 1
+            ? `Ready to use: "${displayTitle(readyNames[0]!)}"`
+            : `${savedCount} files ready to use`,
           // TEMP: show where the save time went. Remove with the timing code.
           {
             description: `${Math.round(performance.now() - t0)}ms - ${timings.join(", ")}${
@@ -1251,6 +1461,18 @@ export function LibraryPage() {
                 ? ` - ${dedupedCount} already in the library, linked instead of re-stored`
                 : ""
             }`,
+            // Saved without the folder popup: offer its one shortcut here.
+            ...(batchOverride && savedCount === 1 && firstReadyDocId
+              ? {
+                  action: {
+                    label: "Start chatting",
+                    onClick: () => {
+                      stageDocForChat(user.id, firstReadyDocId!);
+                      navigate({ to: "/app/chat", search: {} });
+                    },
+                  },
+                }
+              : {}),
           },
         );
         // Embed the just-saved chunks in the background so semantic search lights
@@ -1333,6 +1555,7 @@ export function LibraryPage() {
       toast.error(err instanceof Error ? err.message : "Save failed");
     } finally {
       setSaving(false);
+      setUploadBar(null);
     }
   };
 
@@ -1702,23 +1925,6 @@ export function LibraryPage() {
                   />
                 </div>
               )}
-              <button
-                type="button"
-                onClick={createFolder}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-sm font-medium text-foreground transition-colors hover:border-pop/40 hover:text-pop"
-              >
-                <FolderPlus className="h-4 w-4" />
-                New folder
-              </button>
-              <button
-                type="button"
-                onClick={openFilePicker}
-                disabled={uploading}
-                className="btn-pop inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed"
-              >
-                <Upload className="h-4 w-4" />
-                Upload
-              </button>
             </>
           }
         />
@@ -1747,6 +1953,10 @@ export function LibraryPage() {
           </div>
         )}
 
+        {!isGuestUser(user) && (
+          <TextbookSearch folderId={pickerFolderId()} onAdded={() => void refresh()} />
+        )}
+
         {/* Upload dropzone */}
         <div
           role="button"
@@ -1771,8 +1981,9 @@ export function LibraryPage() {
             const files = Array.from(e.dataTransfer.files ?? []);
             if (files.length) onUploadFiles(files);
           }}
-          className={`gd-library-dropzone ${isEmptyLibrary ? "" : "is-populated"} block cursor-pointer rounded-2xl p-5 text-center transition-all duration-200 hover:border-pop/60 hover:bg-pop/[0.14] sm:p-8 ${
-            uploading ? "pointer-events-none opacity-70" : ""
+          aria-label="Upload a file: drop it here or press to choose"
+          className={`gd-library-dropzone gd-dropzone-clean block cursor-pointer rounded-2xl px-5 py-8 text-center transition-all duration-200 hover:border-pop/60 hover:bg-pop/[0.14] sm:py-10 ${
+            uploading || saving ? "pointer-events-none opacity-70" : ""
           } ${isOnboarding && docs.length === 0 ? "ring-2 ring-pop ring-offset-4 ring-offset-background animate-pulse" : ""}`}
         >
           <input
@@ -1788,7 +1999,7 @@ export function LibraryPage() {
               if (files.length) onUploadFiles(files);
             }}
           />
-          {uploading ? (
+          {uploading || saving ? (
             <div className="mx-auto flex w-full max-w-sm flex-col items-center gap-2.5 text-sm">
               <div
                 className="h-2 w-full overflow-hidden rounded-full bg-pop/15"
@@ -1810,36 +2021,76 @@ export function LibraryPage() {
               {uploadBar?.percent != null && (
                 <span className="font-semibold tabular-nums text-foreground">
                   {uploadBar.label} · {uploadBar.percent}%
+                  {uploadBar.eta ? ` · about ${formatEta(uploadBar.eta)} left` : ""}
                 </span>
               )}
               <span className="text-muted-foreground">
                 {uploadBar?.percent == null && uploadBar?.label
                   ? uploadBar.label
-                  : progress || "Working..."}
+                  : saving
+                    ? "You can use it as soon as this finishes."
+                    : progress || "Working..."}
               </span>
             </div>
           ) : (
             <div className="gd-upload-prompt flex flex-col items-center gap-3">
-              <div className="gd-upload-icon flex h-12 w-12 items-center justify-center rounded-xl bg-pop/12 text-pop sm:h-14 sm:w-14">
-                <Upload className="h-6 w-6 sm:h-7 sm:w-7" />
+              <div className="gd-upload-icon flex h-14 w-14 items-center justify-center rounded-2xl bg-pop/12 text-pop">
+                <Upload className="h-7 w-7" aria-hidden="true" />
               </div>
               <div>
-                <div className="gd-upload-title text-base font-semibold text-foreground sm:text-lg">
+                <div className="gd-upload-title text-lg font-semibold text-foreground">
                   {isOnboarding && docs.length === 0
-                    ? "Tap here to upload your first file"
-                    : showIntro
-                      ? "Drag files here, or click to browse"
-                      : "Add to your library"}
+                    ? "Upload your first file here"
+                    : "Upload your own file here"}
                 </div>
-                {(showIntro || !isEmptyLibrary) && (
-                  <div className="mt-1 text-xs leading-relaxed text-muted-foreground sm:text-sm">
-                    PDF, Word, slides, text, or images · drop files here or browse
-                  </div>
-                )}
+                <div className="mt-1 text-sm text-muted-foreground">
+                  Drag and drop, or tap to choose from your device
+                </div>
+              </div>
+              <span className="gd-upload-cta btn-pop inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold">
+                <Upload className="h-4 w-4" aria-hidden="true" />
+                Choose file
+              </span>
+              <div className="text-xs text-muted-foreground">
+                PDF · Word · PowerPoint · notes · photos
               </div>
             </div>
           )}
         </div>
+
+        {/* Where uploads go. Outside the dropzone so it stays usable while a
+            file is processing: the choice is read when saving starts. */}
+        {!isGuestUser(user) && (
+          <div className="gd-save-to">
+            <label htmlFor="gd-save-to-folder">
+              <Folder className="h-4 w-4 text-pop" aria-hidden="true" />
+              Save to
+            </label>
+            <select
+              id="gd-save-to-folder"
+              value={saveFolder}
+              onChange={(e) => setSaveFolder(e.target.value)}
+            >
+              <option value="__none">Uncategorised</option>
+              {folders.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+              <option value="__new">+ New folder…</option>
+            </select>
+            {saveFolder === "__new" && (
+              <input
+                autoFocus
+                value={saveFolderName}
+                onChange={(e) => setSaveFolderName(e.target.value)}
+                placeholder="New folder name"
+                aria-label="New folder name"
+                maxLength={60}
+              />
+            )}
+          </div>
+        )}
 
         {/* The daily allowance, phrased as what the student's rank has ADDED
             rather than what is being withheld. onUploadFiles enforces it. */}
@@ -2006,6 +2257,14 @@ export function LibraryPage() {
                   <span className="tabular-nums opacity-70">{(grouped.__none || []).length}</span>
                 </button>
               )}
+              <button
+                type="button"
+                onClick={createFolder}
+                className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-pop/40 hover:text-pop"
+              >
+                <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                New folder
+              </button>
             </div>
 
             {activeFolderObj && (
@@ -2024,28 +2283,6 @@ export function LibraryPage() {
                 >
                   Delete folder
                 </button>
-              </div>
-            )}
-
-            {libraryBooks.length > 0 && !query.trim() && (
-              <div className="mb-4 rounded-2xl border border-border bg-surface p-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <BookUp className="h-4 w-4 text-pop" />
-                  <h3 className="text-sm font-semibold text-foreground">Built-in textbooks</h3>
-                  <span className="text-xs text-muted-foreground">
-                    already searchable — no upload needed
-                  </span>
-                </div>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {libraryBooks.map((b) => (
-                    <span
-                      key={b.id}
-                      className="rounded-full border border-border bg-background px-3 py-1 text-xs text-muted-foreground"
-                    >
-                      {b.title}
-                    </span>
-                  ))}
-                </div>
               </div>
             )}
 
@@ -2258,7 +2495,6 @@ function DocumentCard({
   /** Submission status if this doc was already offered to the library. */
   shareStatus?: string;
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
   const meta = [folderName, doc.page_count ? `${doc.page_count} pages` : null]
     .filter(Boolean)
     .join(" · ");
@@ -2283,76 +2519,65 @@ function DocumentCard({
           ? "Ready to study"
           : "Indexed";
   return (
-    <div className="gd-document-card group relative flex flex-col gap-4 rounded-2xl border border-border bg-surface p-4 transition-transform duration-150 hover:-translate-y-0.5 hover:shadow-lg">
+    <div className="gd-document-card group relative flex flex-col gap-4 rounded-2xl border border-border bg-surface p-4 transition-transform duration-150 [@media(hover:hover)]:hover:-translate-y-0.5 [@media(hover:hover)]:hover:shadow-lg">
       <div className="flex items-start justify-between gap-2">
         <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-pop/10 text-pop">
           <FileText className="h-5 w-5" />
         </div>
-        <div className="relative shrink-0">
-          <button
-            onClick={() => setMenuOpen((v) => !v)}
-            className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-surface-elevated hover:text-foreground"
-            aria-label="Document actions"
-            aria-expanded={menuOpen}
+        {/* A portalled menu: the card lifts on hover (a transform), which used
+            to trap an inline menu under the next card, make it jump on touch,
+            and shrink its tap-outside layer to the card itself. */}
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <button
+              className="shrink-0 rounded-lg p-2 text-muted-foreground transition-colors hover:bg-surface-elevated hover:text-foreground data-[state=open]:bg-surface-elevated data-[state=open]:text-foreground"
+              aria-label="Document actions"
+            >
+              <MoreVertical className="h-4 w-4" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            sideOffset={6}
+            collisionPadding={12}
+            className="w-56 max-h-[min(70vh,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto rounded-xl p-1"
           >
-            <MoreVertical className="h-4 w-4" />
-          </button>
-          {menuOpen && (
-            <>
-              <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} />
-              <div className="absolute right-0 top-full z-20 mt-1 w-52 overflow-hidden rounded-xl border border-border bg-surface shadow-lg">
-                <button
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onRename(doc);
-                  }}
-                  className="flex min-h-11 w-full items-center gap-2 border-b border-border px-3 py-2 text-left text-sm hover:bg-surface-elevated"
+            <DropdownMenuItem className="min-h-10 gap-2" onSelect={() => onRename(doc)}>
+              <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
+              Rename
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Move to
+            </DropdownMenuLabel>
+            {doc.folder_id !== null && (
+              <DropdownMenuItem className="min-h-10 gap-2" onSelect={() => onMove(doc.id, null)}>
+                <Folder className="h-3.5 w-3.5 text-muted-foreground" />
+                Uncategorised
+              </DropdownMenuItem>
+            )}
+            {allFolders
+              .filter((f) => f.id !== doc.folder_id)
+              .map((f) => (
+                <DropdownMenuItem
+                  key={f.id}
+                  className="min-h-10 gap-2"
+                  onSelect={() => onMove(doc.id, f.id)}
                 >
-                  <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
-                  Rename
-                </button>
-                <div className="border-b border-border px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Move to
-                </div>
-                <button
-                  onClick={() => {
-                    onMove(doc.id, null);
-                    setMenuOpen(false);
-                  }}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-surface-elevated"
-                >
-                  <Folder className="h-3.5 w-3.5 text-muted-foreground" />
-                  Uncategorised
-                </button>
-                {allFolders
-                  .filter((f) => f.id !== doc.folder_id)
-                  .map((f) => (
-                    <button
-                      key={f.id}
-                      onClick={() => {
-                        onMove(doc.id, f.id);
-                        setMenuOpen(false);
-                      }}
-                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-surface-elevated"
-                    >
-                      <Folder className="h-3.5 w-3.5 text-pop" />
-                      {f.name}
-                    </button>
-                  ))}
-                <button
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onDelete(doc);
-                  }}
-                  className="flex w-full items-center gap-2 border-t border-border px-3 py-2 text-left text-sm text-destructive hover:bg-destructive/10"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Delete
-                </button>
-              </div>
-            </>
-          )}
-        </div>
+                  <Folder className="h-3.5 w-3.5 text-pop" />
+                  <span className="truncate">{f.name}</span>
+                </DropdownMenuItem>
+              ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              className="min-h-10 gap-2 text-destructive focus:bg-destructive/10 focus:text-destructive"
+              onSelect={() => onDelete(doc)}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Delete
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
       <div className="min-w-0">

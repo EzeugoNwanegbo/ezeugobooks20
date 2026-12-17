@@ -119,6 +119,8 @@ export async function findQuoteOnPage(
   pageNumber: number,
   quotes: string[],
   cssWidth: number,
+  // Highlight every quote found, not just the first (related passages).
+  all = false,
 ): Promise<{ rects: HighlightRect[]; pageText: string }> {
   const page = await pdf.getPage(pageNumber);
   const base = page.getViewport({ scale: 1 });
@@ -144,10 +146,11 @@ export async function findQuoteOnPage(
     pageText += item.str + (item.hasEOL ? "\n" : "");
   }
 
+  const found: HighlightRect[] = [];
   for (const quote of quotes) {
     const range = findQuote(pageText, quote);
     if (!range) continue;
-    const rects: HighlightRect[] = [];
+    const rects = found;
     for (const run of runs) {
       const end = run.start + run.str.length;
       if (end <= range.start || run.start >= range.end || run.str.length === 0) continue;
@@ -163,7 +166,7 @@ export async function findQuoteOnPage(
         height: height * 1.15,
       });
     }
-    if (rects.length) return { rects, pageText };
+    if (rects.length && !all) return { rects, pageText };
   }
-  return { rects: [], pageText };
+  return { rects: found, pageText };
 }
