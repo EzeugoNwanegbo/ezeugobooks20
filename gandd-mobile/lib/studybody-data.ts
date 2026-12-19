@@ -359,7 +359,7 @@ export async function loadStudyDocumentsSpanning(
   // here, and stage 5 of the migration deletes the private chunk rows this file
   // would otherwise read - so the build students have installed must already be
   // one with this true before that stage runs.
-  const DEDUP_SCHEMA_APPLIED = false;
+  const DEDUP_SCHEMA_APPLIED = true; // pool live since 2026-12-19
   const { data, error } = await db
     .from(DEDUP_SCHEMA_APPLIED ? "document_chunks_effective" : "document_chunks")
     .select("document_id, chunk_index, page_start, page_end, content")
