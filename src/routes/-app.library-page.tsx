@@ -10,6 +10,7 @@ import {
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
+import { db } from "@/lib/studybody-data";
 import { PageHeader } from "@/components/ui/page-header";
 import {
   chunkDocumentText,
@@ -42,6 +43,8 @@ import {
   recordGamificationEvent,
 } from "@/lib/gamification";
 import { ShareWithGdDialog, type SharePromptFile } from "@/components/share-with-gd-dialog";
+
+const SHARE_PROMPT_ENABLED = false;
 import { toast } from "sonner";
 import {
   Upload,
@@ -472,8 +475,11 @@ export function LibraryPage() {
         while (queue.length > 0 && !cancelled) {
           const id = queue.shift();
           if (!id) return;
-          const { data, error } = await supabase
-            .from("document_chunks")
+          // A textbook linked to the shared pool holds no private chunks: its
+          // text is read through document_chunks_effective, like every reader.
+          const pooled = await primeDedupSchema();
+          const { data, error } = await db
+            .from(pooled ? "document_chunks_effective" : "document_chunks")
             .select("document_id")
             .eq("document_id", id)
             .limit(1);
@@ -484,7 +490,7 @@ export function LibraryPage() {
             probedDocs.current.delete(id);
             continue;
           }
-          const found = (data?.length ?? 0) > 0;
+          const found = ((data as unknown[] | null)?.length ?? 0) > 0;
           setHasText((cur) => (cur[id] === found ? cur : { ...cur, [id]: found }));
         }
       };
@@ -1530,7 +1536,10 @@ export function LibraryPage() {
       //   * anything already resolved to the pool - it cost the pool nothing.
       // Gated on the probe: with the dedup schema absent shareCandidates is
       // never consulted, so no dialog, no RPC and no new column is touched.
-      if (dedupReady && !isGuestUser(user) && shareCandidates.length > 0) {
+      // Off (2026-12-19): identical books are now merged into the shared pool
+      // by a nightly database job (pool_identical_documents), so students are
+      // never asked. The dialog stays in the code in case it is wanted again.
+      if (SHARE_PROMPT_ENABLED && dedupReady && !isGuestUser(user) && shareCandidates.length > 0) {
         setChatAfterPrompt(wantsChat ? firstReadyDocId : null);
         sharePromptOpen.current = true;
         setSharePrompt(shareCandidates);
