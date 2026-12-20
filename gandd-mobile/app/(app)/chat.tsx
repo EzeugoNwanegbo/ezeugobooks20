@@ -580,6 +580,10 @@ export default function ChatScreen() {
               <Text style={styles.emptySub}>
                 Answers are grounded in your loaded documents with page-level citations.
               </Text>
+              <Text style={styles.emptyDisclaimer}>
+                G&D is a study aid. It is not medical or legal advice, and AI answers can be wrong:
+                check important facts against your textbooks.
+              </Text>
             </View>
           ) : null}
         </ScrollView>
@@ -985,6 +989,15 @@ const styles = StyleSheet.create({
     fontFamily: fonts.soraSemibold,
     fontSize: 18,
     textAlign: "center",
+  },
+  emptyDisclaimer: {
+    color: colors.faint,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    lineHeight: 17,
+    textAlign: "center",
+    marginTop: 14,
+    maxWidth: 320,
   },
   emptySub: {
     color: colors.mutedDim,
