@@ -45,3 +45,6 @@ yarn-error.*
 /ios
 /android
 play-service-account.json
+store/last-verified-build.txt
+store/last-verified-build-icon.png
+store/last-smoke-test.txt
