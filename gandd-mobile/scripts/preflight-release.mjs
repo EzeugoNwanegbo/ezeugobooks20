@@ -91,7 +91,7 @@ check("typescript: no type errors", tsOk, "npx tsc --noEmit");
 const smoke = store("last-smoke-test.txt");
 const smokeOk = existsSync(smoke) && readFileSync(smoke, "utf8").includes(sh("git rev-parse --short HEAD", repo));
 check("smoke test: every tab and header button tapped on an emulator for THIS commit", smokeOk,
-  "npm run smoke  (Maestro flow .maestro/review.yaml) - it records the commit in store/last-smoke-test.txt when it passes.",
+  "npm run smoke  (adb taps every tab and button on an emulator; records the commit in store/last-smoke-test.txt when it passes).",
   { warnOnly: false });
 
 console.log("\nG&D Play pre-release check\n");
