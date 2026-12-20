@@ -17,6 +17,7 @@ import { router } from "expo-router";
 import {
   ActivityIndicator,
   Pressable,
+  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -29,21 +30,24 @@ import {
   AtSign,
   Check,
   Clock,
+  MoreVertical,
   Search,
   Swords,
   Trophy,
-  UserMinus,
   UserPlus,
   Users,
   X,
 } from "lucide-react-native";
 import { ComingSoon } from "@/components/coming-soon";
 import { toast } from "@/components/toast";
+import { showOptions } from "@/components/options-sheet";
+import { promptReport } from "@/lib/reports";
 import { useAuth } from "@/lib/auth";
 import {
   FRIEND_SEARCH_PREFIX_APPLIED,
   USERNAME_PATTERN,
   beginChallenge,
+  blockStudent,
   cancelChallenge,
   claimUsername,
   declineChallenge,
@@ -105,8 +109,7 @@ export default function FriendsScreen() {
 
   const enabled = socialEnabled(user);
   const myHandle = profile?.username ?? null;
-  const myVisibility: Discoverability =
-    profile?.discoverable_by === "nobody" ? "nobody" : "anyone";
+  const myVisibility: Discoverability = profile?.discoverable_by === "nobody" ? "nobody" : "anyone";
 
   const refresh = useCallback(async () => {
     if (!enabled) {
@@ -134,14 +137,8 @@ export default function FriendsScreen() {
     void refresh();
   }, [refresh]);
 
-  const incoming = useMemo(
-    () => requests.filter((r) => r.direction === "incoming"),
-    [requests],
-  );
-  const outgoing = useMemo(
-    () => requests.filter((r) => r.direction === "outgoing"),
-    [requests],
-  );
+  const incoming = useMemo(() => requests.filter((r) => r.direction === "incoming"), [requests]);
+  const outgoing = useMemo(() => requests.filter((r) => r.direction === "outgoing"), [requests]);
   const openChallenges = useMemo(
     () => challenges.filter((c) => c.status === "pending" || c.status === "active"),
     [challenges],
@@ -306,6 +303,42 @@ export default function FriendsScreen() {
     }
   };
 
+  // Remove / block / report one student. Google Play requires that students
+  // can block and report anyone they can interact with.
+  const openStudentMenu = (id: string, name: string, isFriend: boolean) => {
+    showOptions({
+      title: name,
+      options: [
+        ...(isFriend
+          ? [
+              {
+                label: "Remove friend",
+                onPress: () => void act(id, () => removeFriend(id), "Removed."),
+              },
+            ]
+          : []),
+        {
+          label: "Block",
+          destructive: true,
+          onPress: () =>
+            Alert.alert(
+              `Block ${name}?`,
+              "They won't be able to find you, send you requests or challenge you.",
+              [
+                { text: "Cancel", style: "cancel" },
+                {
+                  text: "Block",
+                  style: "destructive",
+                  onPress: () => void act(id, () => blockStudent(id), "Blocked."),
+                },
+              ],
+            ),
+        },
+        { label: "Report", onPress: () => promptReport("user", id, name) },
+      ],
+    });
+  };
+
   // "Play" only gets the sitting open server-side and hands back where it
   // lives — coach.tsx has no route-param deep link into a specific session
   // (it manages plan/topic selection entirely as internal state), so the best
@@ -335,7 +368,11 @@ export default function FriendsScreen() {
     haptics.selection();
     router.push({
       pathname: "/battle-royale",
-      params: { friendId: friend.user_id, friendUsername: friend.username, friendName: friend.display_name },
+      params: {
+        friendId: friend.user_id,
+        friendUsername: friend.username,
+        friendName: friend.display_name,
+      },
     });
   };
 
@@ -382,7 +419,9 @@ export default function FriendsScreen() {
                 />
                 <Pressable
                   onPress={() => void saveHandle()}
-                  disabled={savingHandle || !USERNAME_PATTERN.test(handleDraft.trim().toLowerCase())}
+                  disabled={
+                    savingHandle || !USERNAME_PATTERN.test(handleDraft.trim().toLowerCase())
+                  }
                   style={[
                     styles.claimBtn,
                     (savingHandle || !USERNAME_PATTERN.test(handleDraft.trim().toLowerCase())) &&
@@ -426,7 +465,10 @@ export default function FriendsScreen() {
 
           {/* ── Find a student ─────────────────────────────────────────── */}
           <Panel>
-            <SectionTitle icon={<Search size={16} color={colors.accent} />} title="Find a student" />
+            <SectionTitle
+              icon={<Search size={16} color={colors.accent} />}
+              title="Find a student"
+            />
             <Text style={styles.hint}>
               {FRIEND_SEARCH_PREFIX_APPLIED
                 ? "Type the first few letters of a handle and matches appear as you go. Real names aren't searchable, and only students who have left themselves findable show up."
@@ -436,7 +478,9 @@ export default function FriendsScreen() {
               <TextInput
                 value={query}
                 onChangeText={setQuery}
-                placeholder={FRIEND_SEARCH_PREFIX_APPLIED ? "start typing a handle" : "their_handle"}
+                placeholder={
+                  FRIEND_SEARCH_PREFIX_APPLIED ? "start typing a handle" : "their_handle"
+                }
                 placeholderTextColor={colors.mutedDim}
                 maxLength={21}
                 autoCapitalize="none"
@@ -536,7 +580,11 @@ export default function FriendsScreen() {
                         <Pressable
                           disabled={busyId === r.user_id}
                           onPress={() =>
-                            void act(r.user_id, () => respondToFriendRequest(r.user_id, true), "You're friends.")
+                            void act(
+                              r.user_id,
+                              () => respondToFriendRequest(r.user_id, true),
+                              "You're friends.",
+                            )
                           }
                           style={styles.iconBtnPrimary}
                         >
@@ -544,10 +592,21 @@ export default function FriendsScreen() {
                         </Pressable>
                         <Pressable
                           disabled={busyId === r.user_id}
-                          onPress={() => void act(r.user_id, () => respondToFriendRequest(r.user_id, false))}
+                          onPress={() =>
+                            void act(r.user_id, () => respondToFriendRequest(r.user_id, false))
+                          }
                           style={styles.iconBtnGhost}
+                          accessibilityLabel="Decline request"
                         >
                           <X size={15} color={colors.muted} />
+                        </Pressable>
+                        <Pressable
+                          disabled={busyId === r.user_id}
+                          onPress={() => openStudentMenu(r.user_id, r.display_name, false)}
+                          style={styles.iconBtnGhost}
+                          accessibilityLabel="Block or report"
+                        >
+                          <MoreVertical size={15} color={colors.muted} />
                         </Pressable>
                       </View>
                     }
@@ -582,11 +641,18 @@ export default function FriendsScreen() {
           {/* ── Friends ────────────────────────────────────────────────── */}
           <Panel>
             <View style={styles.panelHeadRow}>
-              <SectionTitle icon={<Trophy size={16} color={colors.accent} />} title="Your friends" />
+              <SectionTitle
+                icon={<Trophy size={16} color={colors.accent} />}
+                title="Your friends"
+              />
             </View>
             <View style={{ gap: 8 }}>
               {loading ? (
-                <ActivityIndicator size="small" color={colors.accent} style={{ paddingVertical: 20 }} />
+                <ActivityIndicator
+                  size="small"
+                  color={colors.accent}
+                  style={{ paddingVertical: 20 }}
+                />
               ) : friends.length === 0 ? (
                 <View style={styles.emptyBox}>
                   <Text style={styles.emptyText}>
@@ -601,9 +667,7 @@ export default function FriendsScreen() {
                     tally={tallies.get(friend.user_id) ?? null}
                     busy={busyId === friend.user_id}
                     onBattle={() => openBattle(friend)}
-                    onRemove={() =>
-                      void act(friend.user_id, () => removeFriend(friend.user_id), "Removed.")
-                    }
+                    onMenu={() => openStudentMenu(friend.user_id, friend.display_name, true)}
                   />
                 ))
               )}
@@ -613,7 +677,10 @@ export default function FriendsScreen() {
           {/* ── Challenges ─────────────────────────────────────────────── */}
           {openChallenges.length > 0 ? (
             <Panel>
-              <SectionTitle icon={<Swords size={16} color={colors.accent} />} title="Open battles" />
+              <SectionTitle
+                icon={<Swords size={16} color={colors.accent} />}
+                title="Open battles"
+              />
               <View style={{ gap: 8 }}>
                 {openChallenges.map((c) => (
                   <ChallengeRow
@@ -757,9 +824,7 @@ function SplitBar({ tally, style }: { tally: Tally; style?: ViewStyle }) {
   if (total === 0) return null;
   return (
     <View style={[styles.splitBar, style]}>
-      {tally.won > 0 ? (
-        <View style={{ flex: tally.won, backgroundColor: colors.success }} />
-      ) : null}
+      {tally.won > 0 ? <View style={{ flex: tally.won, backgroundColor: colors.success }} /> : null}
       {tally.drawn > 0 ? (
         <View style={{ flex: tally.drawn, backgroundColor: colors.muted }} />
       ) : null}
@@ -794,13 +859,13 @@ function FriendRow({
   tally,
   busy,
   onBattle,
-  onRemove,
+  onMenu,
 }: {
   friend: Friend;
   tally: Tally | null;
   busy: boolean;
   onBattle: () => void;
-  onRemove: () => void;
+  onMenu: () => void;
 }) {
   const played = tally ? tally.won + tally.drawn + tally.lost : 0;
   const shortName = friend.username ? `@${friend.username}` : friend.display_name.split(" ")[0];
@@ -841,8 +906,13 @@ function FriendRow({
             <Swords size={13} color={colors.text} />
             <Text style={styles.smallBtnSecondaryText}>Battle</Text>
           </Pressable>
-          <Pressable disabled={busy} onPress={onRemove} style={styles.iconBtnGhost}>
-            <UserMinus size={15} color={colors.muted} />
+          <Pressable
+            disabled={busy}
+            onPress={onMenu}
+            style={styles.iconBtnGhost}
+            accessibilityLabel="Remove, block or report"
+          >
+            <MoreVertical size={15} color={colors.muted} />
           </Pressable>
         </View>
       </View>
@@ -877,7 +947,9 @@ function ChallengeRow({
   onDecline?: () => void;
   onCancel?: () => void;
 }) {
-  const opponent = challenge.opponent_username ? `@${challenge.opponent_username}` : challenge.opponent_name;
+  const opponent = challenge.opponent_username
+    ? `@${challenge.opponent_username}`
+    : challenge.opponent_name;
 
   // Level on score and still not a draw means the clock separated the two of
   // you, which is the one result that reads as a mistake unless it says so.
@@ -936,7 +1008,9 @@ function ChallengeRow({
                 {busy ? (
                   <ActivityIndicator size="small" color={colors.primaryFg} />
                 ) : (
-                  <Text style={styles.smallBtnText}>{challenge.my_started ? "Continue" : "Play"}</Text>
+                  <Text style={styles.smallBtnText}>
+                    {challenge.my_started ? "Continue" : "Play"}
+                  </Text>
                 )}
               </Pressable>
               {!challenge.my_started && !challenge.i_am_challenger && onDecline ? (
@@ -1018,7 +1092,13 @@ const styles = StyleSheet.create({
   },
   claimBtnSecondaryText: { fontFamily: fonts.bodySemibold, fontSize: 14, color: colors.text },
   btnDisabled: { opacity: 0.5 },
-  handleRow: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 12, flexWrap: "wrap" },
+  handleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginTop: 12,
+    flexWrap: "wrap",
+  },
   handleChip: {
     borderRadius: radius.full,
     borderWidth: 1,
@@ -1093,10 +1173,21 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
   },
-  headToHeadRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  headToHeadRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
   headToHeadLead: { flex: 1, minWidth: 0, fontFamily: fonts.bodySemibold, fontSize: 12 },
   statRow: { flexDirection: "row", gap: 8, marginTop: 12 },
-  statTile: { flex: 1, borderWidth: 1, borderRadius: radius.md, paddingVertical: 8, alignItems: "center" },
+  statTile: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingVertical: 8,
+    alignItems: "center",
+  },
   statValue: { fontFamily: fonts.display, fontSize: 22 },
   statLabel: { fontFamily: fonts.body, fontSize: 11, marginTop: 1, opacity: 0.85 },
   splitBar: {

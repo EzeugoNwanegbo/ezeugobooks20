@@ -15,6 +15,7 @@ import { View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { Splash } from "@/components/splash";
+import { OptionsSheetHost } from "@/components/options-sheet";
 import { ToastHost } from "@/components/toast";
 import { AuthProvider } from "@/lib/auth";
 import { colors } from "@/lib/theme";
@@ -60,6 +61,7 @@ export default function RootLayout() {
             ) : (
               <Splash subtitle="Preparing your workspace..." />
             )}
+            <OptionsSheetHost />
             <ToastHost />
           </View>
         </AuthProvider>

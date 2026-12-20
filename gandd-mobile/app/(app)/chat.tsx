@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Globe, Paperclip, Pencil, Plus, Send, Square, X } from "lucide-react-native";
+import { Flag, Globe, Paperclip, Pencil, Plus, Send, Square, X } from "lucide-react-native";
 import {
   ActivityIndicator,
   Alert,
@@ -48,6 +48,7 @@ import { type LinkDocument, listDocuments } from "@/lib/links-client";
 import { detectKeyTerms } from "@/lib/term-lookup";
 import { supabase } from "@/lib/supabase";
 import { toast } from "@/components/toast";
+import { promptReport } from "@/lib/reports";
 import { colors, fonts, radius } from "@/lib/theme";
 import {
   BOTTOM_NAV_HEIGHT,
@@ -557,6 +558,18 @@ export default function ChatScreen() {
                   <Text style={[styles.assistantText, { color: colors.mutedDim }]}>Thinking…</Text>
                 ) : null}
                 {m.sources.length > 0 ? <ChatSources sources={m.sources} /> : null}
+                {!m.streaming && m.text ? (
+                  <Pressable
+                    onPress={() => promptReport("ai_answer", m.id, m.text)}
+                    hitSlop={8}
+                    style={styles.reportBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="Report this answer"
+                  >
+                    <Flag size={12} color={colors.mutedDim} />
+                    <Text style={styles.editLabel}>Report</Text>
+                  </Pressable>
+                ) : null}
               </View>
             ),
           )}
@@ -708,10 +721,7 @@ function ModeSelector({
                 rather than letting a student find out by being downgraded. */}
             {mm === "Detailed+" && notesLeft != null ? (
               <Text
-                style={[
-                  styles.modeQuota,
-                  { color: active ? colors.primaryFg : colors.mutedDim },
-                ]}
+                style={[styles.modeQuota, { color: active ? colors.primaryFg : colors.mutedDim }]}
               >
                 {notesLeft}/{NOTES_DAILY_LIMIT}
               </Text>
@@ -850,6 +860,15 @@ const styles = StyleSheet.create({
     gap: 4,
     minHeight: 32,
     paddingHorizontal: 6,
+  },
+  reportBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 4,
+    minHeight: 32,
+    marginTop: 6,
+    paddingHorizontal: 2,
   },
   editLabel: {
     color: colors.mutedDim,
