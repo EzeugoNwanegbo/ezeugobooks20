@@ -10,9 +10,8 @@
 //     key Play no longer accepted, so the OLD build kept being reviewed.
 // Exits non-zero if anything is wrong. Fix it; never skip it.
 import { execSync } from "node:child_process";
-import { existsSync, readFileSync, mkdtempSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const root = new URL("..", import.meta.url).pathname;
@@ -53,19 +52,23 @@ const EXPO_DEFAULT_MD5 = new Set([
 ]);
 check("icons: none of the icon files is an Expo template default",
   icons.filter(Boolean).every((p) => !EXPO_DEFAULT_MD5.has(md5(join(root, p)))), "Regenerate the icons from the G&D mark.");
-const hiRes = store("play-hi-res-icon-512.png");
-let sameArt = false;
-if (existsSync(hiRes)) {
-  const tmp = join(mkdtempSync(join(tmpdir(), "gd-")), "i.png");
-  sh(`sips -s format png -z 512 512 "${join(root, app.icon)}" --out "${tmp}"`);
-  sameArt = md5(tmp) === md5(hiRes);
-}
-check("icons: store/play-hi-res-icon-512.png is generated from the same artwork as the app icon", sameArt,
-  `sips -s format png -z 512 512 ${app.icon} --out store/play-hi-res-icon-512.png  - then upload THAT file as the Play hi-res icon.`);
-const listed = store("play-listing-icon-md5.txt");
-check("icons: the icon currently on the Play listing is this one (store/play-listing-icon-md5.txt)",
-  existsSync(listed) && existsSync(hiRes) && readFileSync(listed, "utf8").trim() === md5(hiRes),
-  "Upload store/play-hi-res-icon-512.png in Play Console > Grow > Store listing > App icon, then run: md5 -q store/play-hi-res-icon-512.png > store/play-listing-icon-md5.txt");
+// The icon is LOCKED to the design on the Play listing (serif G&D, STUDY AI).
+// Any change to an icon file fails here until the Play listing icon has been
+// changed to the same new design FIRST and store/approved-icon-md5.txt updated.
+const approvedIcons = existsSync(store("approved-icon-md5.txt"))
+  ? readFileSync(store("approved-icon-md5.txt"), "utf8").split(/\s+/).filter(Boolean)
+  : [];
+const currentIcons = icons.filter(Boolean).map((p) => md5(join(root, p)));
+check("icons: icon files are exactly the approved store-listing design (store/approved-icon-md5.txt)",
+  approvedIcons.length === currentIcons.length && currentIcons.every((h, i) => h === approvedIcons[i]),
+  "An icon file changed. Never change the app icon without changing the Play listing icon to the SAME design first. To undo: git checkout <last good commit> -- gandd-mobile/assets/");
+// The BUILT file is what Google installs. Check the icon inside it.
+const verified = store("last-verified-build.txt");
+const lastCommit = Number(sh("git log -1 --format=%ct", repo)) * 1000;
+const { mtimeMs } = existsSync(verified) ? statSync(verified) : { mtimeMs: 0 };
+check("icons: the icon INSIDE the build you will upload was checked against the Play listing",
+  mtimeMs > lastCommit,
+  "After EAS finishes: npm run verify-build -- <the .aab download link>. Upload only a build that PASSES.");
 check(`name: app name is "${app.name}" - must equal the Play listing title`, true, "");
 
 // 3. Signing: the key EAS signs with must be the key Play expects.

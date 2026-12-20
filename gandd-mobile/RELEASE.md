@@ -4,8 +4,17 @@ Google rejected G&D three times (25 Nov, 10 Dec, 20 Dec 2026). Every step below
 exists because of one of those. Do them in order, every release.
 
 ## 1. Build from the right code
-- Release from the branch that has the fixes (currently `mobile/ios-swift-and-android-fixes`).
-- Everything committed and pushed. EAS builds what is committed.
+- Release ONLY from `mobile/ios-swift-and-android-fixes` (until it is merged). `main` still has
+  Expo's placeholder icon: version 24 was built from there and rejected, then the app was suspended.
+- Everything committed and pushed. EAS builds what is committed, from the folder you run it in.
+
+## The icon rule (the cause of 2 of the 3 rejections)
+- The app icon must be the SAME design as the Play listing icon: serif "G&D" with "STUDY AI"
+  underneath, beige on white. Google's copy: `store/google-listing-icon-2026-12-20.png`.
+- The icon files are locked (`store/approved-icon-md5.txt`). To change the logo, change the
+  Play listing icon FIRST, wait for it to go live, then change the app, never the other way round.
+- After every build: `npm run verify-build -- <.aab link>` checks the icon INSIDE the built file.
+  It must say PASS before the file goes anywhere near Play.
 
 ## 2. Test like a Google reviewer
 1. Start the test phone: `$ANDROID_HOME/emulator/emulator -avd gandd_review`
@@ -22,8 +31,7 @@ exists because of one of those. Do them in order, every release.
 - versionCode is higher than the last upload; TypeScript is clean; the smoke test passed for this commit.
 
 ## 4. Store listing (Play Console > Grow > Store presence > Main store listing)
-- App icon: upload `store/play-hi-res-icon-512.png` (made from `assets/icon.png`).
-  Then `md5 -q store/play-hi-res-icon-512.png > store/play-listing-icon-md5.txt` and commit.
+- App icon: leave it as the serif G&D / STUDY AI logo (it already matches the app).
 - App name: exactly `G&D` (same as `app.json` > `expo.name`).
 - Screenshots and feature graphic: taken from the CURRENT app, showing the current logo.
   Old screenshots with the old logo count as "misleading".
