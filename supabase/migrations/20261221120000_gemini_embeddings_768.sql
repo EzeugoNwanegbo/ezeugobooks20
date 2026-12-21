@@ -120,7 +120,7 @@ grant execute on function public.embed_backfill_token_ok(text) to service_role;
 select cron.unschedule('embed-backfill') where exists (select 1 from cron.job where jobname = 'embed-backfill');
 select cron.schedule(
   'embed-backfill',
-  '*/2 * * * *',
+  '7 * * * *',
   $cron$
   select net.http_post(
     url := 'https://ptditjhezxiwdeqqoezc.supabase.co/functions/v1/embed-backfill',
