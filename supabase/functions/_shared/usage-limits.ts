@@ -153,6 +153,14 @@ export async function fetchAiWithLimits(
       delete body.max_completion_tokens;
       body.max_tokens = tokens;
     }
+  } else if (Array.isArray(body.contents)) {
+    // Gemini generateContent (web search grounding).
+    inputChars = JSON.stringify(body.systemInstruction ?? "").length + JSON.stringify(body.contents).length;
+    const cap = positiveSetting("AI_MAX_OUTPUT_TOKENS", outputCap);
+    body.generationConfig = body.generationConfig ?? {};
+    const supplied = body.generationConfig.maxOutputTokens;
+    body.generationConfig.maxOutputTokens =
+      Number.isSafeInteger(supplied) && supplied > 0 ? Math.min(supplied, cap) : cap;
   } else if (body.input) {
     const texts = Array.isArray(body.input) ? body.input : [body.input];
     inputChars = texts.reduce((n: number, text: unknown) => n + String(text).length, 0);
@@ -162,7 +170,9 @@ export async function fetchAiWithLimits(
       "Too much material in one request. Select fewer files or shorten your question.",
       413,
     );
-  const outputTokens = body.max_output_tokens ?? body.max_completion_tokens ?? body.max_tokens ?? 0;
+  const outputTokens =
+    body.max_output_tokens ?? body.max_completion_tokens ?? body.max_tokens ??
+    body.generationConfig?.maxOutputTokens ?? 0;
   const { data, error } = await adminClient().rpc("reserve_ai_provider_budget", {
     p_output_tokens: outputTokens,
     p_input_chars: inputChars,

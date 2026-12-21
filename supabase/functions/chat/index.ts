@@ -1273,6 +1273,13 @@ async function callOpenAIWebSearch(
   timeoutMs: number,
   label: string,
 ): Promise<{ text: string; annotations: WebAnnotation[]; incomplete: boolean }> {
+  // 2026-12-21: the OpenAI account is out of credit, so web search goes
+  // through Gemini with Google Search grounding (free tier) when its key is
+  // set. WEB_SEARCH_PROVIDER=openai switches back.
+  const geminiKey = Deno.env.get("GEMINI_API_KEY");
+  if ((Deno.env.get("WEB_SEARCH_PROVIDER") || "gemini").toLowerCase() === "gemini" && geminiKey) {
+    return await callGeminiWebSearch(geminiKey, instructions, input, timeoutMs, label);
+  }
   const resp = await fetchWithTimeout(
     "https://api.openai.com/v1/responses",
     {
@@ -1315,6 +1322,66 @@ async function callOpenAIWebSearch(
   const text = parts.length > 0 ? parts.join("") : (json.output_text ?? "");
 
   return { text, annotations, incomplete: json.status === "incomplete" };
+}
+
+/**
+ * Gemini + Google Search grounding, returned in the same shape as the OpenAI
+ * Responses walk above. Grounding chunks become url_citation annotations
+ * without text ranges, so cleanWebAnswerText strips nothing from the body and
+ * the sources still show as icons.
+ */
+async function callGeminiWebSearch(
+  apiKey: string,
+  instructions: string,
+  input: { role: "user" | "assistant"; content: string }[],
+  timeoutMs: number,
+  label: string,
+): Promise<{ text: string; annotations: WebAnnotation[]; incomplete: boolean }> {
+  const send = (model: string) =>
+    fetchWithTimeout(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      {
+        method: "POST",
+        headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: instructions }] },
+          contents: input.map((m) => ({
+            role: m.role === "assistant" ? "model" : "user",
+            parts: [{ text: m.content }],
+          })),
+          tools: [{ google_search: {} }],
+          generationConfig: { temperature: 0.4, maxOutputTokens: 8192 },
+        }),
+      },
+      timeoutMs,
+    );
+
+  let resp = await send(Deno.env.get("GEMINI_SEARCH_MODEL") || "gemini-flash-latest");
+  if (resp.status === 404 || resp.status === 400) {
+    console.error(`Gemini ${label} model rejected:`, resp.status, await resp.text());
+    resp = await send("gemini-2.5-flash");
+  }
+  if (!resp.ok) {
+    const text = await resp.text();
+    const err = new Error(`Gemini ${label} error ${resp.status}: ${text}`);
+    (err as Error & { status?: number }).status = resp.status;
+    throw err;
+  }
+
+  const json = await resp.json();
+  const cand = json.candidates?.[0];
+  const text = (cand?.content?.parts ?? [])
+    .map((p: { text?: string; thought?: boolean }) => (p.thought ? "" : p.text ?? ""))
+    .join("");
+  const annotations: WebAnnotation[] = (cand?.groundingMetadata?.groundingChunks ?? [])
+    .map((c: { web?: { uri?: string; title?: string } }) => c.web)
+    .filter((w: { uri?: string } | undefined) => w?.uri)
+    .map((w: { uri: string; title?: string }) => ({
+      type: "url_citation",
+      url_citation: { url: w.uri, title: w.title || "Web source" },
+    }));
+
+  return { text, annotations, incomplete: cand?.finishReason === "MAX_TOKENS" };
 }
 
 async function callOpenAIWebCurriculumSync(
