@@ -2562,7 +2562,10 @@ ${buildDeepSeekNotesSystemPrompt(body.profile, body.mode, interlink, useWebCurri
       // The two things the retired GPT hop used to own are handed over
       // explicitly rather than assumed - see SINGLE_HOP_CONTRACT for the length
       // discipline and the citation-versus-length rule.
-      if (body.singleHop === true) {
+      // 2026-12-21 (owner's call): ONE hop is now the default. No answer is
+      // passed to a second model any more; it only added waiting. Send
+      // singleHop: false to get the old two-hop path for comparison.
+      if (body.singleHop !== false) {
         return deepSeekNotesResponse({
           apiKey: DEEPSEEK_API_KEY!,
           systemPrompt: `${buildDeepSeekSystemPrompt(body.profile, docs, interlink, useWebCurriculum, { finalAnswer: true })}
