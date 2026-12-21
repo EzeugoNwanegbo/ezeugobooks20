@@ -1123,6 +1123,28 @@ function reasoningEffortFor(model: string): string {
 }
 
 /**
+ * Which provider writes the answer the student reads (the styling pass and
+ * small-talk replies). 2026-12-21: switched to DeepSeek after the OpenAI
+ * account ran out of credit. Set ANSWER_PROVIDER=openai to switch back.
+ * DeepSeek's API is OpenAI-compatible, so only the URL, key and model differ.
+ */
+const ANSWER_PROVIDER = (Deno.env.get("ANSWER_PROVIDER") || "deepseek").toLowerCase();
+const DEEPSEEK_FAST_MODEL = Deno.env.get("DEEPSEEK_FAST_MODEL") || "deepseek-flash";
+
+function answerTarget(openAiKey: string, openAiModel: string) {
+  const dsKey = Deno.env.get("DEEPSEEK_API_KEY");
+  if (ANSWER_PROVIDER === "deepseek" && dsKey) {
+    return {
+      url: "https://api.deepseek.com/v1/chat/completions",
+      key: dsKey,
+      model: DEEPSEEK_FAST_MODEL,
+      deepseek: true,
+    };
+  }
+  return { url: "https://api.openai.com/v1/chat/completions", key: openAiKey, model: openAiModel, deepseek: false };
+}
+
+/**
  * The streamed answer the student actually watches appear.
  *
  * No `temperature`: the GPT-5 family rejects it (400) rather than ignoring it.
@@ -1137,23 +1159,42 @@ async function callGPTStream(
   systemPrompt: string,
   messages: ChatBody["messages"],
 ): Promise<Response> {
-  return fetchWithTimeout(
-    "https://api.openai.com/v1/chat/completions",
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
+  const t = answerTarget(apiKey, model);
+  const send = (m: string) =>
+    fetchWithTimeout(
+      t.url,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${t.key}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(
+          t.deepseek
+            ? {
+                model: m,
+                stream: true,
+                max_tokens: 8192,
+                temperature: 0.4,
+                messages: [{ role: "system", content: systemPrompt }, ...messages],
+              }
+            : {
+                model: m,
+                stream: true,
+                reasoning_effort: reasoningEffortFor(m),
+                messages: [{ role: "system", content: systemPrompt }, ...messages],
+              },
+        ),
       },
-      body: JSON.stringify({
-        model,
-        stream: true,
-        reasoning_effort: reasoningEffortFor(model),
-        messages: [{ role: "system", content: systemPrompt }, ...messages],
-      }),
-    },
-    GPT_REWRITE_START_TIMEOUT_MS,
-  );
+      GPT_REWRITE_START_TIMEOUT_MS,
+    );
+  const resp = await send(t.model);
+  // An unknown fast-model name is a 400/404: fall back to the research model.
+  if (t.deepseek && (resp.status === 400 || resp.status === 404)) {
+    console.error("DeepSeek fast model rejected:", resp.status, await resp.text());
+    return send(Deno.env.get("DEEPSEEK_MODEL") || "deepseek-v4-pro");
+  }
+  return resp;
 }
 
 async function callOpenAISync({
@@ -1171,22 +1212,32 @@ async function callOpenAISync({
   maxTokens?: number;
   timeoutMs?: number;
 }): Promise<string> {
+  const t = answerTarget(apiKey, model);
   const resp = await fetchWithTimeout(
-    "https://api.openai.com/v1/chat/completions",
+    t.url,
     {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${apiKey}`,
+        Authorization: `Bearer ${t.key}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        model,
-        stream: false,
-        // GPT-5 renamed this; `max_tokens` is rejected outright.
-        max_completion_tokens: maxTokens,
-        reasoning_effort: reasoningEffortFor(model),
-        messages: [{ role: "system", content: systemPrompt }, ...messages],
-      }),
+      body: JSON.stringify(
+        t.deepseek
+          ? {
+              model: t.model,
+              stream: false,
+              max_tokens: maxTokens,
+              messages: [{ role: "system", content: systemPrompt }, ...messages],
+            }
+          : {
+              model: t.model,
+              stream: false,
+              // GPT-5 renamed this; `max_tokens` is rejected outright.
+              max_completion_tokens: maxTokens,
+              reasoning_effort: reasoningEffortFor(t.model),
+              messages: [{ role: "system", content: systemPrompt }, ...messages],
+            },
+      ),
     },
     timeoutMs,
   );
@@ -1908,11 +1959,15 @@ function emptyLibraryNudge(p: Profile): Response {
  * unchanged; one of them tells the owner which Supabase secret to fix.
  */
 function gptRewriteErrorMessage(status: number): string {
-  return status === 429
-    ? "OpenAI final explanation is rate limited. Please wait a few seconds and try again."
-    : status === 401
-      ? "OpenAI API key rejected. Please check your Supabase Edge Function secrets."
-      : "OpenAI final explanation failed";
+  // Never names the provider (identity rule). 402 = the AI account is out of
+  // credit, which is not something waiting a few seconds will fix.
+  return status === 402
+    ? "G&D's answer service is out of credit. The site owner needs to top up the AI account."
+    : status === 429
+      ? "G&D is busy right now. Please wait a few seconds and try again."
+      : status === 401
+        ? "G&D's answer service rejected its key. Please check the Edge Function secrets."
+        : "G&D could not finish this answer. Please try again.";
 }
 
 async function openAIRewriteResponse({
