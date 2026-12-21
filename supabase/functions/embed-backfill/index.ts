@@ -13,7 +13,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { EmbedRateLimitError, embedTexts, estimateTokens, MAX_CHARS_PER_INPUT } from "../_shared/gemini-embed.ts";
 
 const RUN_TOKEN_BUDGET = Number(Deno.env.get("GEMINI_BACKFILL_TOKEN_BUDGET") || 22_000);
-const PAGE = 60;
+const PAGE = 100;
 
 Deno.serve(async (req) => {
   const url = Deno.env.get("SUPABASE_URL")!;
@@ -63,7 +63,8 @@ Deno.serve(async (req) => {
       vectors = await embedTexts(apiKey, batch.map((r) => r.content), "document", budget);
     } catch (err) {
       if (err instanceof EmbedRateLimitError) {
-        return Response.json({ ...result, rateLimited: true });
+        console.error("backfill rate limited:", err.message.slice(0, 1500));
+        return Response.json({ ...result, rateLimited: true, detail: err.message.slice(0, 600) });
       }
       throw err;
     }

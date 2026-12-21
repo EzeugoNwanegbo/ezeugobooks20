@@ -114,11 +114,13 @@ $$;
 revoke all on function public.embed_backfill_token_ok(text) from public, anon, authenticated;
 grant execute on function public.embed_backfill_token_ok(text) to service_role;
 
--- 5. Every minute, re-tag the next batch (free-tier budget is per minute).
+-- 5. Every 2 minutes, re-tag the next batch. Free tier (measured 2026-12-21):
+--    one ~22k-token call a minute works, 60k is refused; every 2 minutes keeps
+--    us well under ~1,000 requests/day so students' questions still get through.
 select cron.unschedule('embed-backfill') where exists (select 1 from cron.job where jobname = 'embed-backfill');
 select cron.schedule(
   'embed-backfill',
-  '* * * * *',
+  '*/2 * * * *',
   $cron$
   select net.http_post(
     url := 'https://ptditjhezxiwdeqqoezc.supabase.co/functions/v1/embed-backfill',
