@@ -38,3 +38,7 @@ verify_jwt = true
 # advances the internal ocr_jobs queue with the service role.
 [functions.ocr-worker]
 verify_jwt = true
+
+# Called by pg_cron with no user; guarded by its own token instead.
+[functions.embed-backfill]
+verify_jwt = false
