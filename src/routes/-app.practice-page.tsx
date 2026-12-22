@@ -17,6 +17,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { LoadingDots } from "@/components/loading-dots";
+import { BuildingSet, type BuildProgress } from "@/components/BuildingSet";
 import { PageHeader } from "@/components/ui/page-header";
 import { Segmented } from "@/components/ui/segmented";
 import { difficultyLabel } from "@/lib/question-difficulty";
@@ -460,7 +461,11 @@ function ConfigView({ planId }: { planId: string }) {
   // "mixed" is the questions-v2 default: recall, applied and challenge in one
   // ordered set. It applies to multiple-choice sets; others keep Recall/Applied.
   const [difficulty, setDifficulty] = useState<"mixed" | "medium" | "hard">("mixed");
-  const [buildStep, setBuildStep] = useState<string | null>(null);
+  const [buildStep, setBuildStep] = useState<BuildProgress>({
+    phase: "reading",
+    made: 0,
+    target: 0,
+  });
   const [praiseOn, setPraiseOn] = useState(() => praiseEnabled());
   // Whether the folded settings row is open. Purely presentational -
   // every value inside it keeps its default whether it is shown or not.
@@ -653,9 +658,10 @@ function ConfigView({ planId }: { planId: string }) {
     }
 
     setPracticeLoading(true);
-    setBuildStep(null);
+    setBuildStep({ phase: "reading", made: 0, target: 0 });
     try {
       const studyDocs = await loadStudyDocuments(ids, activeTopic.title);
+      setBuildStep({ phase: "writing", made: 0, target: 0 });
 
       if (questionType === "flashcard") {
         const generated = await generateFlashcards({
@@ -727,14 +733,9 @@ function ConfigView({ planId }: { planId: string }) {
         difficulty: effectiveDifficulty,
         tuning: await loadTuning(user.id),
         // The real step, not a spinner: how many questions have passed the checks.
-        onProgress: ({ made, target }) =>
-          setBuildStep(
-            made > 0
-              ? `Checking questions: ${Math.min(made, target)} of ${target} ready`
-              : "Reading your file",
-          ),
+        onProgress: ({ made, target }) => setBuildStep({ phase: "writing", made, target }),
       });
-      setBuildStep("Saving your set");
+      setBuildStep((p) => ({ ...p, phase: "saving" }));
       if (!generated.questions.length) {
         toast.message("No questions could be built from this material. Try another topic.");
         return;
@@ -1185,6 +1186,12 @@ function ConfigView({ planId }: { planId: string }) {
                     </div>
                   )}
 
+                  {practiceLoading && (
+                    <BuildingSet
+                      progress={buildStep}
+                      kind={questionType === "flashcard" ? "flashcards" : "questions"}
+                    />
+                  )}
                   <button
                     onClick={start}
                     disabled={practiceLoading}
@@ -1198,7 +1205,7 @@ function ConfigView({ planId }: { planId: string }) {
                       <Play className="h-4 w-4" />
                     )}
                     {practiceLoading
-                      ? buildStep || "Building your set…"
+                      ? "Building your set…"
                       : questionType === "flashcard"
                         ? resumable
                           ? "Start new flash cards"
