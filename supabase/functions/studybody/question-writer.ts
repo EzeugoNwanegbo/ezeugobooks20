@@ -18,6 +18,8 @@
 // can run this module directly against a file and the tests can run without
 // any network.
 
+import { fixedOrderMcq } from "./question-quality.ts";
+
 export type Field = "medicine" | "law" | "other";
 export type Stage = "preclinical" | "clinical" | "final" | "early" | "later" | "bar";
 
@@ -270,7 +272,7 @@ function levelGuide(l: Learner, applied: boolean): string {
     return `MODE: RECALL. Ask for precise facts directly, with no story or invented situation. The difficulty comes from WHICH fact: the detail a student who skimmed would confuse (a neighbouring value, the other branch, the stated exception, the order of steps, near-identical terms).`;
   }
   const medicine: Record<string, string> = {
-    preclinical: `LEVEL: preclinical. Write 2-3 sentence applied questions: an injury, lesion, abnormal finding, experiment or change, then what follows from it (the structure, supply, mechanism or consequence). Combine up to TWO facts. No long patient stories.`,
+    preclinical: `LEVEL: preclinical. Write 2-3 sentence applied questions: an injury, lesion, abnormal finding, experiment or change, then what follows from it (the structure, supply, mechanism or consequence). Join TWO facts. No long patient stories.`,
     clinical: `LEVEL: clinical. Write cases of 4-6 sentences (age, presentation, one or two key findings, a result where relevant). Ask for the diagnosis, next step, choice of procedure or complication. Use anatomy or basic science only when it explains the decision. Wrong options are the alternatives a student at this level actually confuses.`,
     final: `LEVEL: final year. Ask about management priorities, contraindications and interpreting results. Cases include some normal or irrelevant findings, as real cases do, with a moderate reading load.`,
   };
@@ -280,8 +282,8 @@ function levelGuide(l: Learner, applied: boolean): string {
     bar: `LEVEL: Law School. Practice scenarios: procedure, ethics and drafting choices, and what counsel must do next.`,
   };
   const other: Record<string, string> = {
-    early: `LEVEL: early years. Applied questions combine two ideas from the material.`,
-    later: `LEVEL: later years. Applied questions combine three or more ideas, with fewer hints in the stem.`,
+    early: `LEVEL: early years. Applied questions combine two ideas from the material, in the field's own situation: a client, a circuit, a set of accounts, a data set, a piece of code.`,
+    later: `LEVEL: later years. Applied questions combine three or more ideas, with fewer hints in the stem, in the field's own situation: a client, a circuit, a set of accounts, a data set, a piece of code.`,
   };
   const base =
     l.field === "medicine"
@@ -289,7 +291,25 @@ function levelGuide(l: Learner, applied: boolean): string {
       : l.field === "law"
         ? `${law[l.stage] ?? law.early}\nNever mix countries' laws: use only the jurisdiction the material uses.`
         : (other[l.stage] ?? other.early);
-  return `MODE: APPLIED. The student must USE the material, not just recognise it. Every applied question needs at least TWO facts from the file.\n${base}`;
+  return `MODE: APPLIED. The student must USE the material, not just recognise it.
+${base}
+
+COMBINE FACTS (the test of an applied question):
+- Every question needs at least TWO separate facts from the material, joined by a reasoning step: a lab value to a mechanism, a finding to a cause, a set of facts to a rule, an operation to the structure at risk.
+- If either fact ALONE gives the answer, it is a recall question: rewrite it so both are needed, or leave it out.
+- For each question return "facts" (each fact used, with its page) and "link" (the one-line reasoning step that joins them).
+
+CASES AND SITUATIONS:
+- The person and the story may be invented. Every fact needed to ANSWER must come from the material.
+- Give lab values with units and the normal range, e.g. "Hb 8.2 g/dL (normal 12-16)".
+- Every detail must help the student reason${l.field === "medicine" && (l.stage === "clinical" || l.stage === "final") ? ", or be a realistic normal finding" : ""}. No decoration.
+- Never start with only "Regarding X:" or "Which of the following is true?": the stem must pose a problem.
+
+EXAMPLE
+Weak (one fact): "Which incision is used for extensive liver resection?"
+Better (two facts joined): "A surgeon removing a gallbladder through a right subcostal incision finds a tumour that needs an extensive liver resection. How should the incision be extended?"
+Its answer without the options: across the midline, into a double subcostal (chevron) incision.
+Facts joined: the subcostal incision gives gallbladder access (one slide); the chevron incision is used for extensive hepatic resection (another slide).`;
 }
 
 const WRITING_RULES = `
@@ -309,7 +329,7 @@ WRITING RULES:
 
 EXAM FORMATS (these match real medical school papers; use them, fairly):
 - Five options, A to E.
-- Mix the stem forms: direct questions; statement stems ("Regarding X:" where exactly one option is true); EXCEPT/NOT; assertion-reason; numbered statements.
+- Mix the stem forms: direct questions; statement stems ("Regarding X:" where exactly one option is true; RECALL mode only); EXCEPT/NOT; assertion-reason; numbered statements.
 - EXCEPT/NOT: at most one question in four, with the negative word in CAPITALS. The odd one out must be WRONG IN FACT, not merely missing from the file. Four options must be true.
 - "All of the above" / "None of the above": rare (at most one in ten), and only when it is genuinely right or wrong for a reason a student must know.
 - Assertion-reason: the stem is exactly "Assertion: <statement>\\nReason: <statement>" and the options are exactly, in this order: ${ASSERTION_OPTIONS.map((o) => `"${o}"`).join(", ")}.
@@ -317,7 +337,7 @@ EXAM FORMATS (these match real medical school papers; use them, fairly):
 - Single-answer options are re-lettered after you return them, so explanations name options by what they say, never by letter.
 `;
 
-const WRITER_SYSTEM = `You write exam practice questions for one student, from their own study material. Every question, answer and explanation must be supported by the material provided. Never use a fact the material does not contain. Cite every slide or page a question depends on, using the exact labels shown in the material. Return strict JSON only.`;
+const WRITER_SYSTEM = `You write exam practice questions for one student, from their own study material. Every question, answer and explanation must be supported by the material provided. Never use a fact the material does not contain. In applied questions the person and story may be invented, but every fact needed to answer must come from the material. Cite every slide or page a question depends on, using the exact labels shown in the material. Return strict JSON only.`;
 
 const MCQ_SHAPE = `{
   "skills": ["the kinds of thinking you used"],
@@ -330,6 +350,8 @@ const MCQ_SHAPE = `{
       "why": "one or two sentences: why the right answer is right",
       "wrong": {"A": "one short line: why this is wrong", "B": "...", "D": "...", "E": "..."},
       "form": "direct | statement | negative | assertion_reason | numbered | combination",
+      "facts": [{"fact": "applied mode: each separate fact the answer needs", "page": "Slide 26"}],
+      "link": "applied mode: the one-line reasoning step that joins the facts",
       "objective": "the objective or heading this tests",
       "source_refs": [{"file": "file name", "page": "Slide 8"}]
     }
@@ -502,6 +524,41 @@ export function hasAllOrNone(question: Record<string, unknown>): boolean {
 }
 
 /**
+ * Formats a student can only answer by reading the options: EXCEPT/NOT,
+ * assertion-reason, numbered statements, all/none of the above and other
+ * combination keys. They skip the hidden-options step but get the normal check.
+ */
+export function needsOptions(question: Record<string, unknown>): boolean {
+  return fixedOrderMcq(question) || isNegativeStem(question.prompt) || hasAllOrNone(question);
+}
+
+/** A stem that poses no problem: just "Regarding X:" or "Which of the following is true?". */
+export function bareStatementStem(prompt: unknown): boolean {
+  if (typeof prompt !== "string") return false;
+  const p = prompt.trim();
+  return (
+    /^(regarding|concerning|about|with regard to|in relation to)\b[^?\n]{0,90}:$/i.test(p) ||
+    /^which of the following( statements)? (is|are) (true|correct|false|incorrect)( (about|regarding|of) [^?\n]{0,80})?\??$/i.test(
+      p,
+    )
+  );
+}
+
+/** Why an applied question's own account of its reasoning falls short, or null. */
+export function factsProblem(question: Record<string, unknown>): string | null {
+  const facts = Array.isArray(question.facts) ? (question.facts as { fact?: unknown }[]) : [];
+  const distinct = new Set(
+    facts
+      .map((f) => (typeof f?.fact === "string" ? f.fact.trim().toLowerCase() : ""))
+      .filter(Boolean),
+  );
+  if (distinct.size < 2) return "applied: fewer than two facts";
+  if (typeof question.link !== "string" || !question.link.trim())
+    return "applied: no reasoning step";
+  return null;
+}
+
+/**
  * The stored explanation: why the key is right, then one line per wrong
  * option, named by its text (letters are re-shuffled later). A single string
  * so every app version already on phones shows it without changes.
@@ -521,29 +578,84 @@ export function buildExplanation(q: Record<string, unknown>): string {
 
 // ── The blind check ──────────────────────────────────────────────────────────
 
+const OPEN_CHECKER_SYSTEM = `You check exam questions before a student sees them. You get each question WITHOUT its options, plus the pages it cites. Answer each one in your own words using ONLY those pages, as a good student would with the options covered. Be strict. Return strict JSON only.`;
+
 const CHECKER_SYSTEM = `You check exam questions before a student sees them. You get each question and its options but NOT the marked answer, plus the pages it cites. Answer each one yourself using ONLY those pages. Be strict. Return strict JSON only.`;
 
-export function checkerPrompt(
-  items: { id: string; prompt: string; options: { id: string; text: string }[] }[],
-  pages: string,
-): string {
-  return `QUESTIONS:
-${items
-  .map((q) => `${q.id}. ${q.prompt}\n${q.options.map((o) => `   ${o.id}. ${o.text}`).join("\n")}`)
-  .join("\n\n")}
+type CheckItem = {
+  id: string;
+  prompt: string;
+  options: { id: string; text: string }[];
+  /** Answerable with the options covered (not EXCEPT, A/R, numbered, all/none). */
+  open?: boolean;
+  /** The checker's own answer from the hidden-options step. */
+  own?: string;
+};
+
+/** Step 1: stems only. */
+export function openCheckPrompt(items: CheckItem[], pages: string): string {
+  return `QUESTIONS (options hidden):
+${items.map((q) => `${q.id}. ${q.prompt}`).join("\n\n")}
 
 PAGES THEY CITE:
 ${pages}
 
 For each question return:
+- "own_answer": your answer in a few words, from the pages alone; "" if the question is too vague to answer without seeing options
+- "facts_needed": how many separate facts from the pages you had to combine to reach it (1 if a single fact gives it)
+
+{"results":[{"id":"q1","own_answer":"...","facts_needed":2}]}`;
+}
+
+const OPTION_FIELDS = `For each question return:
 - "answer": the option you would choose, from the pages alone
 - "second_answer": another option that could also be defended as correct, or "" if none
+- "own_matches": for questions where you gave your own answer first, the option that says the same thing as your own answer, or "" if none does; "" for the others
+- "facts_needed": how many separate facts from the pages the answer needs (1 if a single fact gives it)
 - "supported": true only if the pages contain the facts needed to reach your answer
 - "negative_fair": for EXCEPT/NOT/odd-one-out questions only, true if the odd one out is actually WRONG in fact (not merely absent from the pages) and the other four are true; null for other questions
 - "calculation": if the answer needs arithmetic, the expression that gives it, using only numbers and + - * / ( ) ^, e.g. "(120-80)/3"; otherwise ""
 - "problem": a few words if something is wrong with the question, else ""
 
-{"results":[{"id":"q1","answer":"C","second_answer":"","supported":true,"negative_fair":null,"calculation":"","problem":""}]}`;
+{"results":[{"id":"q1","answer":"C","second_answer":"","own_matches":"C","facts_needed":2,"supported":true,"negative_fair":null,"calculation":"","problem":""}]}`;
+
+const withOptions = (q: CheckItem) =>
+  `${q.id}. ${q.prompt}\n${q.options.map((o) => `   ${o.id}. ${o.text}`).join("\n")}`;
+
+/** Step 2 (or the only step): with options, plus the checker's own earlier answers. */
+export function checkerPrompt(items: CheckItem[], pages: string): string {
+  return `QUESTIONS:
+${items
+  .map(
+    (q) =>
+      withOptions(q) +
+      (q.own === undefined
+        ? ""
+        : q.own
+          ? `\n   (Your own answer before seeing the options: "${q.own}")`
+          : "\n   (You could not answer this before seeing the options.)"),
+  )
+  .join("\n\n")}
+
+PAGES THEY CITE:
+${pages}
+
+${OPTION_FIELDS}`;
+}
+
+/** Both steps in one call: own answers first, written before reading the options. */
+export function combinedCheckPrompt(items: CheckItem[], pages: string): string {
+  const open = items.filter((q) => q.open);
+  return `PAGES THEY CITE:
+${pages}
+
+PART 1 - options hidden. ${open.length ? `Before reading Part 2, write your own short answer to each of these:\n${open.map((q) => `${q.id}. ${q.prompt}`).join("\n\n")}` : "(none)"}
+
+PART 2 - the questions with their options:
+${items.map(withOptions).join("\n\n")}
+
+Return, for each question in Part 2, "own_answer" (your Part 1 answer in a few words, "" if you could not answer it without options or it was not in Part 1) and:
+${OPTION_FIELDS.replace('{"id":"q1",', '{"id":"q1","own_answer":"...",')}`;
 }
 
 /** Arithmetic only: numbers, + - * / ^ and brackets. Anything else is null. */
@@ -626,15 +738,29 @@ export interface CheckResult {
   negative_fair?: boolean | null;
   calculation?: string;
   problem?: string;
+  own_answer?: string;
+  own_matches?: string;
+  facts_needed?: number;
 }
+
+/** Failures one rewrite may fix; the rest are dropped straight away. */
+export const REWRITEABLE = /^(vague without the options|one fact alone answers it)/;
 
 /** Why the checker rejects a question, or null if it passes. */
 export function checkVerdict(
   question: Record<string, unknown>,
   r: CheckResult | undefined,
+  ctx: { applied?: boolean; open?: boolean } = {},
 ): string | null {
   if (!r) return "not checked";
   const key = String(question.correct_answer || "").toUpperCase();
+  const letter = (v: unknown) =>
+    String(v ?? "")
+      .trim()
+      .toUpperCase()
+      .slice(0, 1);
+  if (ctx.open && !String(r.own_answer ?? "").trim())
+    return "vague without the options (checker could not answer with them covered)";
   const answer = String(r.answer || "")
     .trim()
     .toUpperCase()
@@ -642,6 +768,8 @@ export function checkVerdict(
   if (r.supported === false) return "not supported by the cited pages";
   if (answer && answer !== key) return `checker chose ${answer}, key is ${key}`;
   if (!answer) return "checker could not answer";
+  if (ctx.open && letter(r.own_matches) !== key)
+    return `own answer without options ("${String(r.own_answer).slice(0, 60)}") does not match the key`;
   const second = String(r.second_answer || "")
     .trim()
     .toUpperCase()
@@ -657,6 +785,8 @@ export function checkVerdict(
     const match = optionMatchingNumber(options, value);
     if (match !== key) return `calculation gives ${value}, which is not the key`;
   }
+  if (ctx.applied && typeof r.facts_needed === "number" && r.facts_needed < 2)
+    return "one fact alone answers it (recall, not applied)";
   return null;
 }
 
@@ -684,6 +814,8 @@ export interface WriteOptions {
   call: ModelCall;
   writerThinking: Thinking;
   checkerThinking: Thinking;
+  /** "two-step" (default): options hidden first, then shown. "one-call": both in one prompt. */
+  checkerMode?: "two-step" | "one-call";
   /** Extra checks the caller already has (validMcq, leaksAnswer, sameQuestion). */
   accept: (q: Record<string, unknown>, accepted: Record<string, unknown>[]) => string | null;
   onBatch?: (added: Record<string, unknown>[]) => void;
@@ -692,12 +824,26 @@ export interface WriteOptions {
   deadlineMs?: number;
 }
 
+export type DropStage = "cheap" | "check" | "rewrite" | "limits";
+
 export interface WriteReport {
   questions: Record<string, unknown>[];
-  dropped: { reason: string; prompt: string }[];
+  dropped: { reason: string; prompt: string; stage: DropStage }[];
+  /** Hidden from students: the facts and reasoning step behind each kept question. */
+  trace: { prompt: string; facts: unknown; link: unknown }[];
   concerns: string[];
   skills: string[];
-  timings: { batch: string; writeMs: number; checkMs: number; kept: number; dropped: number }[];
+  timings: {
+    batch: string;
+    writeMs: number;
+    /** Hidden-options step + options step (or the one combined call). */
+    checkMs: number;
+    openMs: number;
+    optionsMs: number;
+    rewriteMs: number;
+    kept: number;
+    dropped: number;
+  }[];
   totalMs: number;
 }
 
@@ -714,6 +860,7 @@ export async function writeQuestions(o: WriteOptions): Promise<WriteReport> {
   const accepted: Record<string, unknown>[] = o.exclude.map((prompt) => ({ prompt }));
   const kept: Record<string, unknown>[] = [];
   const dropped: WriteReport["dropped"] = [];
+  const trace: WriteReport["trace"] = [];
   const concerns: string[] = [];
   const skills = new Set<string>();
   const timings: WriteReport["timings"] = [];
@@ -759,8 +906,121 @@ export async function writeQuestions(o: WriteOptions): Promise<WriteReport> {
     return [...found.values()].map(unitText).join("\n\n");
   };
 
+  const drop = (q: Record<string, unknown>, reason: string, stage: DropStage) =>
+    dropped.push({ reason, prompt: String(q.prompt ?? ""), stage });
+
+  const writeCall = (prompt: string, limit: number) =>
+    o.call(WRITER_SYSTEM, prompt, {
+      model: "writer",
+      thinking: o.writerThinking,
+      maxTokens: 8192,
+      timeoutMs: limit,
+    });
+
+  const questionsOf = (result: Record<string, unknown>) =>
+    (Array.isArray(result.questions) ? result.questions : []).filter(
+      (q): q is Record<string, unknown> => !!q && typeof q === "object" && !Array.isArray(q),
+    );
+
+  // Checks that need no model call, so the checker only sees questions worth checking.
+  const cheapCheck = (raw: Record<string, unknown>[], against: Record<string, unknown>[]) => {
+    const passed: Record<string, unknown>[] = [];
+    for (const q of raw) {
+      q.explanation = buildExplanation(q);
+      const reason =
+        (!Array.isArray(q.source_refs) || q.source_refs.length === 0 ? "no source cited" : null) ??
+        (talksAboutSource(q) ? 'mentions "the lecture/slide/listed"' : null) ??
+        (o.applied && o.type === "mcq" && bareStatementStem(q.prompt)
+          ? 'applied: bare "Regarding X:" stem'
+          : null) ??
+        (o.applied && o.type === "mcq" ? factsProblem(q) : null) ??
+        o.accept(q, [...against, ...passed]);
+      if (reason) drop(q, reason, "cheap");
+      else passed.push(q);
+    }
+    return passed;
+  };
+
+  // The blind check, MCQs only. Returns one verdict (null = keep) per question.
+  const blindCheck = async (qs: Record<string, unknown>[], fallback: string, limit: number) => {
+    const items: CheckItem[] = qs.map((q, i) => ({
+      id: `q${i + 1}`,
+      prompt: String(q.prompt),
+      options: q.options as { id: string; text: string }[],
+      open: !needsOptions(q),
+    }));
+    const pages = [...new Set(qs.map(pagesFor))].filter(Boolean).join("\n\n") || fallback;
+    const results = new Map<string, CheckResult>();
+    const asResults = (r: Record<string, unknown>) =>
+      Array.isArray(r.results) ? (r.results as CheckResult[]) : [];
+    const opts = { model: "checker" as const, thinking: o.checkerThinking, maxTokens: 4096 };
+    let openMs = 0;
+    let optionsMs = 0;
+    try {
+      if (o.checkerMode === "one-call") {
+        const t = Date.now();
+        const r = await o.call(CHECKER_SYSTEM, combinedCheckPrompt(items, pages), {
+          ...opts,
+          timeoutMs: limit,
+        });
+        optionsMs = Date.now() - t;
+        for (const x of asResults(r)) results.set(String(x.id), x);
+      } else {
+        const own = new Map<string, CheckResult>();
+        const open = items.filter((i) => i.open);
+        if (open.length) {
+          const t = Date.now();
+          const r = await o.call(OPEN_CHECKER_SYSTEM, openCheckPrompt(open, pages), {
+            ...opts,
+            timeoutMs: Math.round(limit / 2),
+          });
+          openMs = Date.now() - t;
+          for (const x of asResults(r)) own.set(String(x.id), x);
+          for (const i of open) i.own = String(own.get(i.id)?.own_answer ?? "");
+        }
+        const t = Date.now();
+        const r = await o.call(CHECKER_SYSTEM, checkerPrompt(items, pages), {
+          ...opts,
+          timeoutMs: Math.round(limit / 2),
+        });
+        optionsMs = Date.now() - t;
+        for (const x of asResults(r)) {
+          const first = own.get(String(x.id));
+          results.set(String(x.id), {
+            ...x,
+            own_answer: first?.own_answer ?? x.own_answer,
+            // Counted with the options covered when there was such a step.
+            facts_needed: first?.facts_needed ?? x.facts_needed,
+          });
+        }
+      }
+    } catch (err) {
+      // A failed check must not ship unchecked questions: "not checked" drops them.
+      log(`v2 check FAILED: ${err instanceof Error ? err.message : err}`);
+    }
+    const verdicts = items.map((item, i) =>
+      checkVerdict(qs[i], results.get(item.id), { applied: o.applied, open: item.open }),
+    );
+    return { verdicts, openMs, optionsMs };
+  };
+
+  const rewritePrompt = (failed: { q: Record<string, unknown>; reason: string }[]) =>
+    `These practice questions failed a quality check. Rewrite each ONCE so it passes, using only the material below. Keep the student's level and the exam format.
+- "vague without the options": the stem must pose a clear problem that a good student could answer with the options covered.
+- "one fact alone answers it": make the question need at least two separate facts joined by a reasoning step.
+
+FAILED QUESTIONS:
+${failed.map(({ q, reason }, i) => `${i + 1}. [${reason}]\n${JSON.stringify({ prompt: q.prompt, options: q.options, correct_answer: q.correct_answer, facts: q.facts, link: q.link, source_refs: q.source_refs })}`).join("\n\n")}
+
+MATERIAL:
+${[...new Set(failed.map(({ q }) => pagesFor(q)))].join("\n\n")}
+
+Return JSON exactly in this shape, one rewritten question per failed one (leave out any you cannot fix):
+${MCQ_SHAPE}`;
+
   // Worst case must stay under the function's ~150s cut-off: main round
-  // 75s + 30s, then a top-up (started by 45s) of 60s + 30s.
+  // 75s + 30s, then a top-up (started by 45s) of 60s + 30s. A rewrite only
+  // starts while the deadline has not passed.
   const runBatch = async (
     plan: BatchPlan,
     name: string,
@@ -771,8 +1031,7 @@ export async function writeQuestions(o: WriteOptions): Promise<WriteReport> {
     const bt = Date.now();
     let result: Record<string, unknown>;
     try {
-      result = await o.call(
-        WRITER_SYSTEM,
+      result = await writeCall(
         writerPrompt({
           profile: o.profile,
           learner,
@@ -787,91 +1046,102 @@ export async function writeQuestions(o: WriteOptions): Promise<WriteReport> {
           exclude,
           tuning: o.tuning,
         }),
-        { model: "writer", thinking: o.writerThinking, maxTokens: 8192, timeoutMs: writeLimit },
+        writeLimit,
       );
     } catch (err) {
       log(
         `v2 ${name} write FAILED after ${Date.now() - bt}ms: ${err instanceof Error ? err.message : err}`,
       );
-      timings.push({ batch: name, writeMs: Date.now() - bt, checkMs: 0, kept: 0, dropped: 0 });
+      timings.push({
+        batch: name,
+        writeMs: Date.now() - bt,
+        checkMs: 0,
+        openMs: 0,
+        optionsMs: 0,
+        rewriteMs: 0,
+        kept: 0,
+        dropped: 0,
+      });
       return;
     }
     const writeMs = Date.now() - bt;
     for (const s of (result.skills as string[]) || []) if (typeof s === "string") skills.add(s);
     for (const c of (result.concerns as string[]) || [])
       if (typeof c === "string" && c.trim()) concerns.push(c.trim());
-    const raw = (Array.isArray(result.questions) ? result.questions : []).filter(
-      (q): q is Record<string, unknown> => !!q && typeof q === "object" && !Array.isArray(q),
-    );
+    const raw = questionsOf(result);
+    const before = dropped.length;
 
-    // Cheap checks first, so the checker only sees questions worth checking.
-    const candidates: Record<string, unknown>[] = [];
-    for (const q of raw) {
-      q.explanation = buildExplanation(q);
-      const reason =
-        (!Array.isArray(q.source_refs) || q.source_refs.length === 0 ? "no source cited" : null) ??
-        (talksAboutSource(q) ? 'mentions "the lecture/slide/listed"' : null) ??
-        o.accept(q, [...accepted, ...candidates]);
-      if (reason) dropped.push({ reason, prompt: String(q.prompt ?? "") });
-      else candidates.push(q);
-    }
-
-    // The blind check. MCQs only: a written answer has no single key to match.
-    const ct = Date.now();
-    let verdicts = new Map<string, CheckResult>();
-    if (o.type === "mcq" && candidates.length) {
-      const items = candidates.map((q, i) => ({
-        id: `q${i + 1}`,
-        prompt: String(q.prompt),
-        options: q.options as { id: string; text: string }[],
-      }));
-      const pages = [...new Set(candidates.map(pagesFor))].join("\n\n") || plan.material;
-      try {
-        const checked = await o.call(CHECKER_SYSTEM, checkerPrompt(items, pages), {
-          model: "checker",
-          thinking: o.checkerThinking,
-          maxTokens: 4096,
-          timeoutMs: checkLimit,
-        });
-        const results = Array.isArray(checked.results) ? (checked.results as CheckResult[]) : [];
-        verdicts = new Map(results.map((r) => [String(r.id), r]));
-      } catch (err) {
-        // A failed check must not ship unchecked questions.
-        log(`v2 ${name} check FAILED: ${err instanceof Error ? err.message : err}`);
+    let passed = cheapCheck(raw, accepted);
+    let openMs = 0;
+    let optionsMs = 0;
+    let rewriteMs = 0;
+    if (o.type === "mcq" && passed.length) {
+      const first = await blindCheck(passed, plan.material, checkLimit);
+      openMs += first.openMs;
+      optionsMs += first.optionsMs;
+      const keep: Record<string, unknown>[] = [];
+      const retry: { q: Record<string, unknown>; reason: string }[] = [];
+      passed.forEach((q, i) => {
+        const reason = first.verdicts[i];
+        if (!reason) keep.push(q);
+        else if (REWRITEABLE.test(reason)) retry.push({ q, reason });
+        else drop(q, reason, "check");
+      });
+      if (retry.length && Date.now() - t0 < (o.deadlineMs ?? 60_000)) {
+        const rt = Date.now();
+        try {
+          const again = cheapCheck(
+            questionsOf(await writeCall(rewritePrompt(retry), Math.round(writeLimit * 0.6))),
+            [...accepted, ...keep],
+          );
+          const second = again.length
+            ? await blindCheck(again, plan.material, checkLimit)
+            : { verdicts: [], openMs: 0, optionsMs: 0 };
+          openMs += second.openMs;
+          optionsMs += second.optionsMs;
+          again.forEach((q, i) => {
+            const reason = second.verdicts[i];
+            if (reason) drop(q, `after rewrite: ${reason}`, "rewrite");
+            else keep.push(q);
+          });
+          log(
+            `v2 ${name}: rewrote ${retry.length}, ${again.length - second.verdicts.filter(Boolean).length} passed`,
+          );
+        } catch (err) {
+          log(`v2 ${name} rewrite FAILED: ${err instanceof Error ? err.message : err}`);
+        }
+        rewriteMs = Date.now() - rt;
+        // The originals stay dropped whether or not their rewrite passed.
+        for (const { q, reason } of retry) drop(q, reason, "check");
+      } else {
+        for (const { q, reason } of retry) drop(q, reason, "check");
       }
+      passed = keep;
     }
-    const checkMs = Date.now() - ct;
 
     const added: Record<string, unknown>[] = [];
-    let batchDropped = 0;
-    candidates.forEach((q, i) => {
-      const reason = o.type === "mcq" ? checkVerdict(q, verdicts.get(`q${i + 1}`)) : null;
-      if (reason) {
-        dropped.push({ reason, prompt: String(q.prompt) });
-        batchDropped++;
-        return;
-      }
-      if (kept.length >= o.target) return;
+    for (const q of passed) {
+      if (kept.length >= o.target) break;
       if (o.accept(q, accepted)) {
         // A sibling batch landed the same question while this one was checked.
-        dropped.push({ reason: "repeat of another batch", prompt: String(q.prompt) });
-        batchDropped++;
-        return;
+        drop(q, "repeat of another batch", "limits");
+        continue;
       }
       if (isNegativeStem(q.prompt)) {
         if (negatives >= negCap) {
-          dropped.push({ reason: "too many EXCEPT/NOT questions", prompt: String(q.prompt) });
-          return;
+          drop(q, "too many EXCEPT/NOT questions", "limits");
+          continue;
         }
         negatives++;
       }
       if (hasAllOrNone(q)) {
         if (allNone >= allNoneCap) {
-          dropped.push({ reason: 'too many "all/none of the above"', prompt: String(q.prompt) });
-          return;
+          drop(q, 'too many "all/none of the above"', "limits");
+          continue;
         }
         allNone++;
       }
+      // Only what students should see. facts/link stay in the trace.
       const clean: Record<string, unknown> = {
         prompt: q.prompt,
         options: o.type === "mcq" ? q.options : [],
@@ -884,12 +1154,23 @@ export async function writeQuestions(o: WriteOptions): Promise<WriteReport> {
       };
       accepted.push(clean);
       kept.push(clean);
+      trace.push({ prompt: String(q.prompt), facts: q.facts ?? null, link: q.link ?? null });
       exclude.push(String(q.prompt));
       added.push(clean);
+    }
+    const batchDropped = dropped.length - before;
+    timings.push({
+      batch: name,
+      writeMs,
+      checkMs: openMs + optionsMs,
+      openMs,
+      optionsMs,
+      rewriteMs,
+      kept: added.length,
+      dropped: batchDropped,
     });
-    timings.push({ batch: name, writeMs, checkMs, kept: added.length, dropped: batchDropped });
     log(
-      `v2 ${name}: wrote ${raw.length} in ${writeMs}ms, checked in ${checkMs}ms, kept ${added.length}`,
+      `v2 ${name}: wrote ${raw.length} in ${writeMs}ms, checked in ${openMs + optionsMs}ms (hidden ${openMs}, options ${optionsMs}), rewrite ${rewriteMs}ms, kept ${added.length}`,
     );
     if (added.length) o.onBatch?.(added);
   };
@@ -910,6 +1191,7 @@ export async function writeQuestions(o: WriteOptions): Promise<WriteReport> {
     dropped,
     concerns,
     skills: [...skills],
+    trace,
     timings,
     totalMs: Date.now() - t0,
   };

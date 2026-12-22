@@ -1351,6 +1351,9 @@ async function generateOneTypeV2(
     // Off until the off-vs-low comparison (scripts/question-lab.ts) is decided.
     writerThinking: thinkingSetting("QUESTION_THINKING", "off"),
     checkerThinking: thinkingSetting("CHECKER_THINKING", "off"),
+    // CHECKER_MODE=one-call puts both checker steps in one prompt if two is too slow.
+    checkerMode:
+      (Deno.env.get("CHECKER_MODE") || "").toLowerCase() === "one-call" ? "one-call" : "two-step",
     accept: acceptQuestion(type),
     onBatch: (added) => onBatch?.(added.map(stamp)),
     log: (line) => console.log(`studybody: ${line}`),

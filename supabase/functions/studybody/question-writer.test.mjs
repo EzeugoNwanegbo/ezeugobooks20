@@ -15,6 +15,12 @@ import {
   optionMatchingNumber,
   checkVerdict,
   writeQuestions,
+  needsOptions,
+  bareStatementStem,
+  factsProblem,
+  openCheckPrompt,
+  checkerPrompt,
+  combinedCheckPrompt,
 } from "./question-writer.ts";
 import { sameQuestion } from "./question-quality.ts";
 
@@ -268,40 +274,177 @@ test("two short statement stems with the same options are a repeat", () => {
   );
 });
 
-test("end to end with a fake model: checks drop bad items and caps hold", async () => {
-  const mcq = (prompt, key, extra = {}) => ({
+test("formats that need their options skip the hidden-options step", () => {
+  const opts = (texts) => texts.map((text, i) => ({ id: "ABCDE"[i], text }));
+  assert.equal(
+    needsOptions({ prompt: "All of these are true EXCEPT:", options: opts(["a", "b"]) }),
+    true,
+  );
+  assert.equal(needsOptions({ prompt: "Assertion: X\nReason: Y", options: opts(["a"]) }), true);
+  assert.equal(needsOptions({ prompt: "Which?", options: opts(["Both A and C", "x"]) }), true);
+  assert.equal(
+    needsOptions({
+      prompt: "How should the incision be extended?",
+      options: opts(["Across the midline", "Down"]),
+    }),
+    false,
+  );
+});
+
+test("bare statement stems are caught in applied mode", () => {
+  assert.equal(bareStatementStem("Regarding the arcuate line:"), true);
+  assert.equal(bareStatementStem("Which of the following is true?"), true);
+  assert.equal(bareStatementStem("Which of the following is correct about the linea alba?"), true);
+  assert.equal(bareStatementStem("Concerning the rectus sheath:\n1. ...\n2. ..."), false);
+  assert.equal(
+    bareStatementStem("A surgeon extends a subcostal incision. Which structure is at risk?"),
+    false,
+  );
+});
+
+test("applied questions must name two facts and the step that joins them", () => {
+  assert.match(
+    factsProblem({ facts: [{ fact: "a", page: "Slide 26" }], link: "x" }),
+    /fewer than two/,
+  );
+  assert.match(
+    factsProblem({ facts: [{ fact: "a" }, { fact: "A " }], link: "x" }),
+    /fewer than two/,
+  );
+  assert.match(factsProblem({ facts: [{ fact: "a" }, { fact: "b" }], link: "" }), /no reasoning/);
+  assert.equal(
+    factsProblem({
+      facts: [{ fact: "subcostal: gallbladder" }, { fact: "chevron: liver resection" }],
+      link: "extend across midline",
+    }),
+    null,
+  );
+});
+
+test("cover-the-options verdicts", () => {
+  const q = {
+    prompt: "How should it be extended?",
+    correct_answer: "B",
+    options: [
+      { id: "A", text: "Down" },
+      { id: "B", text: "Across the midline" },
+    ],
+  };
+  const ok = {
+    id: "q1",
+    answer: "B",
+    own_answer: "across the midline",
+    own_matches: "B",
+    supported: true,
+    facts_needed: 2,
+  };
+  assert.equal(checkVerdict(q, ok, { open: true, applied: true }), null);
+  assert.match(
+    checkVerdict(q, { ...ok, own_answer: "" }, { open: true }),
+    /vague without the options/,
+  );
+  assert.match(
+    checkVerdict(q, { ...ok, own_matches: "A" }, { open: true }),
+    /does not match the key/,
+  );
+  assert.match(
+    checkVerdict(q, { ...ok, facts_needed: 1 }, { open: true, applied: true }),
+    /one fact alone/,
+  );
+  // Recall mode does not ask for two facts; option-dependent formats skip the own-answer rule.
+  assert.equal(checkVerdict(q, { ...ok, facts_needed: 1 }, { open: true, applied: false }), null);
+  assert.equal(checkVerdict(q, { ...ok, own_answer: "" }, { open: false }), null);
+});
+
+test("the hidden step never shows options; the combined call asks for own answers first", () => {
+  const items = [
+    {
+      id: "q1",
+      prompt: "How should it be extended?",
+      options: [{ id: "A", text: "SECRET-OPTION" }],
+      open: true,
+      own: "across",
+    },
+  ];
+  assert.doesNotMatch(openCheckPrompt(items, "pages"), /SECRET-OPTION/);
+  assert.match(
+    checkerPrompt(items, "pages"),
+    /Your own answer before seeing the options: "across"/,
+  );
+  const combined = combinedCheckPrompt(items, "pages");
+  assert.ok(combined.indexOf("PART 1") < combined.indexOf("SECRET-OPTION"));
+  assert.match(combined, /"own_answer"/);
+});
+
+test("end to end with a fake model: hidden-options check, one rewrite, caps", async () => {
+  const opts = (tag) =>
+    ["Alpha one", "Bravo two", "Charlie three", "Delta four", "Echo five"].map((t, i) => ({
+      id: "ABCDE"[i],
+      text: `${t} ${tag}`,
+    }));
+  const mcq = (prompt, extra = {}) => ({
     prompt,
-    correct_answer: key,
-    options: ["Alpha one", "Bravo two", "Charlie three", "Delta four", "Echo five"].map(
-      (text, i) => ({ id: "ABCDE"[i], text: `${text} ${prompt.length}` }),
-    ),
+    correct_answer: "B",
+    options: opts(prompt.length),
     why: "Because.",
-    wrong: { A: "No.", B: "No.", C: "No.", D: "No.", E: "No." },
+    wrong: { A: "No.", C: "No.", D: "No.", E: "No." },
+    facts: [
+      { fact: "fact one", page: "Slide 26" },
+      { fact: "fact two", page: "Slide 27" },
+    ],
+    link: "joins them",
     source_refs: [{ file: "Incisions.pptx", page: "Slide 8" }],
     ...extra,
   });
-  let calls = 0;
-  const call = async (system, user, opts) => {
-    calls++;
-    if (opts.model === "checker") {
+  let writes = 0;
+  const seen = { open: 0, options: 0 };
+  const call = async (system, user, o) => {
+    if (o.model === "checker") {
       const ids = [...user.matchAll(/^(q\d+)\./gm)].map((m) => m[1]);
-      // The checker disagrees with the key of the second question.
+      if (/options hidden/.test(user)) {
+        seen.open++;
+        // Vague stems cannot be answered with the options covered.
+        return {
+          results: ids.map((id) => ({
+            id,
+            own_answer: new RegExp(`^${id}\\. VAGUE`, "m").test(user) ? "" : "the answer",
+            facts_needed: 2,
+          })),
+        };
+      }
+      seen.options++;
       return {
-        results: ids.map((id, i) => ({
+        results: ids.map((id) => ({
           id,
-          answer: i === 1 ? "E" : "B",
+          answer: new RegExp(`^${id}\\. WRONGKEY`, "m").test(user) ? "E" : "B",
+          own_matches: "B",
           supported: true,
           negative_fair: true,
+          facts_needed: 2,
         })),
       };
     }
+    writes++;
+    if (/failed a quality check/.test(user))
+      return {
+        questions: [mcq(`Rewritten case ${writes}: which structure is at risk when extending it?`)],
+      };
     return {
       skills: ["case decision"],
       concerns: [],
       questions: [
-        mcq(`Q${calls} which structure lies at this landmark level?`, "B"),
-        mcq(`Q${calls} the inferior epigastric vessel is closest to which?`, "B"),
-        mcq(`Q${calls} which is NOT a listed complication of healing?`, "B"),
+        mcq(
+          `Case ${writes}: a surgeon extends a subcostal incision; which structure lies in the way?`,
+        ),
+        mcq(
+          `WRONGKEY ${writes}: the inferior epigastric vessel is closest to which landmark here?`,
+        ),
+        mcq(`VAGUE ${writes} the incision?`),
+        mcq("Regarding the arcuate line:"),
+        mcq(`Single ${writes}: which nerve supplies the skin at the umbilicus level?`, {
+          facts: [{ fact: "only one" }],
+        }),
+        mcq(`Listed ${writes}: which is NOT a listed complication of healing?`),
       ],
     };
   };
@@ -316,10 +459,25 @@ test("end to end with a fake model: checks drop bad items and caps hold", async 
     writerThinking: "off",
     checkerThinking: "off",
     accept: () => null,
-    deadlineMs: 0,
+    deadlineMs: 60_000,
   });
+  const reasons = report.dropped.map((d) => d.reason).join(" | ");
+  assert.match(reasons, /listed/);
+  assert.match(reasons, /bare "Regarding X:"/);
+  assert.match(reasons, /fewer than two facts/);
+  assert.match(reasons, /checker chose E/);
+  assert.match(reasons, /vague without the options/);
+  assert.ok(seen.open > 0 && seen.options > 0);
+  assert.ok(
+    report.questions.some((q) => /^Rewritten/.test(q.prompt)),
+    "a rewrite was kept",
+  );
   assert.ok(report.questions.length <= 10);
-  assert.ok(report.dropped.some((d) => /listed/.test(d.reason)));
-  assert.ok(report.dropped.some((d) => /checker chose E/.test(d.reason)));
-  for (const q of report.questions) assert.match(q.explanation, /Why not the others/);
+  for (const q of report.questions) {
+    assert.match(q.explanation, /Why not the others/);
+    assert.equal(q.facts, undefined, "facts stay hidden from students");
+    assert.equal(q.link, undefined);
+  }
+  assert.equal(report.trace.length, report.questions.length);
+  assert.ok(report.timings.every((t) => t.checkMs === t.openMs + t.optionsMs));
 });

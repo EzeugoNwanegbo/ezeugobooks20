@@ -6,7 +6,8 @@
 //
 //   deno run --allow-net --allow-read --allow-write --env-file=supabase/functions/.env.local \
 //     scripts/question-lab.ts write --material lab/incisions.txt --name "Incisions.pptx" \
-//     --course MBBS --year "Year 2" --count 20 --mode applied --thinking off,low --out lab/out
+//     --course MBBS --year "Year 2" --count 20 --mode applied --thinking off,low --checker two-step --out lab/out
+//   (--checker one-call puts both checker steps in a single call, to compare time)
 //
 //   deno run --allow-read --allow-write scripts/question-lab.ts blind \
 //     --old lab/old.json --new lab/out/off.json --out lab/blind
@@ -108,6 +109,7 @@ async function write() {
   const out = arg("out", "lab/out");
   await Deno.mkdir(out, { recursive: true });
   const profile = { course: arg("course"), year: arg("year"), study_track: arg("track") || null };
+  const checker = arg("checker", "two-step");
   for (const thinking of arg("thinking", "off").split(",") as Thinking[]) {
     const usage: { model: string; input: number; output: number; calls: number }[] = [];
     const lines: string[] = [];
@@ -121,6 +123,7 @@ async function write() {
       call: deepSeek(usage),
       writerThinking: thinking,
       checkerThinking: "off",
+      checkerMode: arg("checker", "two-step") === "one-call" ? "one-call" : "two-step",
       accept: accept("mcq"),
       log: (l) => lines.push(l),
       deadlineMs: 45_000,
@@ -136,11 +139,26 @@ async function write() {
       requested: Number(arg("count", "20")),
       totalSeconds: Math.round(report.totalMs / 100) / 10,
       dropped: report.dropped.length,
-      dropReasons: report.dropped.reduce<Record<string, number>>((a, d) => {
-        const k = d.reason.replace(/\(.*\)|[A-E], key is [A-E]|gives [-\d.]+/g, "").trim();
-        a[k] = (a[k] || 0) + 1;
-        return a;
-      }, {}),
+      // Each failed check: how many, and three examples (owner's report, item E).
+      failedChecks: Object.fromEntries(
+        Object.entries(
+          report.dropped.reduce<Record<string, string[]>>((acc, d) => {
+            const k = `${d.stage}: ${d.reason
+              .replace(/\(.*?\)|"[^"]*"/g, "")
+              .replace(/[A-E], key is [A-E]|gives [-\d.]+/g, "")
+              .replace(/\s+/g, " ")
+              .trim()}`;
+            (acc[k] ??= []).push(d.prompt.slice(0, 220));
+            return acc;
+          }, {}),
+        ).map(([k, v]) => [k, { count: v.length, examples: v.slice(0, 3) }]),
+      ),
+      checkerSeconds: {
+        hiddenOptions: Math.round(report.timings.reduce((s, t) => s + t.openMs, 0) / 100) / 10,
+        withOptions: Math.round(report.timings.reduce((s, t) => s + t.optionsMs, 0) / 100) / 10,
+        rewrite: Math.round(report.timings.reduce((s, t) => s + t.rewriteMs, 0) / 100) / 10,
+        note: "summed over parallel batches; the wall-clock cost is roughly the slowest batch",
+      },
       batches: report.timings,
       costUsd: Math.round(cost * 10000) / 10000,
       calls: usage.length,
@@ -148,12 +166,16 @@ async function write() {
       skills: report.skills,
     };
     await Deno.writeTextFile(
-      `${out}/${thinking}.json`,
-      JSON.stringify({ summary, questions, dropped: report.dropped, log: lines }, null, 2),
+      `${out}/${thinking}-${checker}.json`,
+      JSON.stringify(
+        { summary, questions, trace: report.trace, dropped: report.dropped, log: lines },
+        null,
+        2,
+      ),
     );
     await Deno.writeTextFile(
-      `${out}/${thinking}.md`,
-      `# New writer, thinking ${thinking}\n\n\`\`\`json\n${JSON.stringify(summary, null, 2)}\n\`\`\`\n\n${asMarkdown(questions, true)}\n\n## Dropped\n\n${report.dropped.map((d) => `- ${d.reason}: ${d.prompt.slice(0, 140)}`).join("\n")}\n`,
+      `${out}/${thinking}-${checker}.md`,
+      `# New writer, thinking ${thinking}, checker ${checker}\n\n\`\`\`json\n${JSON.stringify(summary, null, 2)}\n\`\`\`\n\n${asMarkdown(questions, true)}\n\n## Dropped\n\n${report.dropped.map((d) => `- [${d.stage}] ${d.reason}: ${d.prompt.slice(0, 140)}`).join("\n")}\n\n## Facts joined (hidden from students)\n\n${report.trace.map((t, i) => `${i + 1}. ${JSON.stringify(t.facts)} -> ${t.link}`).join("\n")}\n`,
     );
     console.log(JSON.stringify(summary));
   }
