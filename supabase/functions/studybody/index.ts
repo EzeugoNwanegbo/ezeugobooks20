@@ -752,10 +752,13 @@ async function callWithFallback(
  * The loser of this choice becomes the rescue, so a failure on either side is
  * still covered by the other.
  */
+// 2026-12-22: the default is now DeepSeek. OpenAI has had no credit since
+// 2026-12-21, so with it first every batch spent a failed OpenAI call before
+// reaching DeepSeek. QUESTION_PROVIDER=openai still puts OpenAI first.
 function questionProvider(): "deepseek" | "openai" {
-  return (Deno.env.get("QUESTION_PROVIDER") || "openai").toLowerCase() === "deepseek"
-    ? "deepseek"
-    : "openai";
+  return (Deno.env.get("QUESTION_PROVIDER") || "deepseek").toLowerCase() === "openai"
+    ? "openai"
+    : "deepseek";
 }
 
 /**
@@ -786,7 +789,23 @@ async function callGenerationJson(
       return await callDeepSeekJson(deepSeekKey, systemPrompt, userPrompt, { thinking: false });
     }
   }
-  return await callWithFallback(deepSeekKey, openAiKey, systemPrompt, userPrompt);
+  // DeepSeek first: the Pro model for question quality, with thinking OFF for
+  // speed (with thinking on, a batch spent all 8,192 tokens reasoning for 78s
+  // and wrote nothing). The quality checks live in the prompt's own checklist,
+  // not in hidden reasoning. A failed batch is rescued by Flash, also without
+  // thinking, since OpenAI has no credit.
+  try {
+    return await callDeepSeekJson(deepSeekKey, systemPrompt, userPrompt, { thinking: false });
+  } catch (err) {
+    console.warn(
+      `studybody: DeepSeek Pro batch failed (${err instanceof Error ? err.message : err}), retrying on Flash`,
+    );
+    return await callDeepSeekJson(deepSeekKey, systemPrompt, userPrompt, {
+      model: Deno.env.get("DEEPSEEK_FAST_MODEL") || "deepseek-flash",
+      thinking: false,
+      timeoutMs: OPENAI_FALLBACK_TIMEOUT_MS,
+    });
+  }
 }
 
 function hasUsableDocuments(documents: StudyDocument[] = []): boolean {
