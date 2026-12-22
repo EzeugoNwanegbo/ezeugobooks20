@@ -20,6 +20,13 @@ import { LoadingDots } from "@/components/loading-dots";
 import { PageHeader } from "@/components/ui/page-header";
 import { Segmented } from "@/components/ui/segmented";
 import { difficultyLabel } from "@/lib/question-difficulty";
+import { praiseEnabled, setPraiseEnabled } from "@/lib/praise";
+import { FocusedLearningSet, type AnswerLog } from "@/components/FocusedLearningSet";
+
+/** The set-up picker's labels: Mixed is new; the other two say what they leave out. */
+function levelLabel(value: "mixed" | "medium" | "hard"): string {
+  return value === "mixed" ? "Mixed" : value === "hard" ? "Applied only" : "Recall only";
+}
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 import {
@@ -450,7 +457,11 @@ function ConfigView({ planId }: { planId: string }) {
   const [mixedEssay, setMixedEssay] = useState(3);
   const [customMode, setCustomMode] = useState(false);
   const [practiceMode, setPracticeMode] = useState<PracticeMode>("learning");
-  const [difficulty, setDifficulty] = useState<"medium" | "hard">("medium");
+  // "mixed" is the questions-v2 default: recall, applied and challenge in one
+  // ordered set. It applies to multiple-choice sets; others keep Recall/Applied.
+  const [difficulty, setDifficulty] = useState<"mixed" | "medium" | "hard">("mixed");
+  const [buildStep, setBuildStep] = useState<string | null>(null);
+  const [praiseOn, setPraiseOn] = useState(() => praiseEnabled());
   // Whether the folded settings row is open. Purely presentational -
   // every value inside it keeps its default whether it is shown or not.
   const [showMoreOptions, setShowMoreOptions] = useState(false);
@@ -468,6 +479,8 @@ function ConfigView({ planId }: { planId: string }) {
   const supportsModes = questionType === "mcq" || questionType === "mixed";
   // Difficulty applies to graded question sets, not flashcards.
   const supportsDifficulty = questionType !== "flashcard";
+  const effectiveDifficulty =
+    difficulty === "mixed" && questionType !== "mcq" ? "medium" : difficulty;
   // The timer rides on the same sets that already keep an elapsed clock, so
   // flashcards and essay-only sets are untouched by it.
   const supportsTimer = supportsModes;
@@ -478,7 +491,7 @@ function ConfigView({ planId }: { planId: string }) {
   const optionsSummary =
     [
       supportsModes ? (practiceMode === "learning" ? "Learning" : "Exam") : null,
-      supportsDifficulty ? difficultyLabel(difficulty) : null,
+      supportsDifficulty ? levelLabel(effectiveDifficulty) : null,
     ]
       .filter(Boolean)
       .join(" \u00b7 ") || "Options";
@@ -640,6 +653,7 @@ function ConfigView({ planId }: { planId: string }) {
     }
 
     setPracticeLoading(true);
+    setBuildStep(null);
     try {
       const studyDocs = await loadStudyDocuments(ids, activeTopic.title);
 
@@ -710,9 +724,17 @@ function ConfigView({ planId }: { planId: string }) {
         essayCount: isMixed ? mixedEssay : undefined,
         documents: studyDocs,
         difficultyHint: difficultyFromScore(Number(activeTopic.mastery_score || 0)),
-        difficulty,
+        difficulty: effectiveDifficulty,
         tuning: await loadTuning(user.id),
+        // The real step, not a spinner: how many questions have passed the checks.
+        onProgress: ({ made, target }) =>
+          setBuildStep(
+            made > 0
+              ? `Checking questions: ${Math.min(made, target)} of ${target} ready`
+              : "Reading your file",
+          ),
       });
+      setBuildStep("Saving your set");
       if (!generated.questions.length) {
         toast.message("No questions could be built from this material. Try another topic.");
         return;
@@ -732,6 +754,10 @@ function ConfigView({ planId }: { planId: string }) {
           feedback: {
             ...(sessionMode ? { mode: sessionMode } : {}),
             ...(challenge ? { timer_seconds: challenge } : {}),
+            // Mixed sets: each question's kind, by position (no new column needed).
+            ...(generated.questions.some((q) => q.kind)
+              ? { kinds: generated.questions.map((q) => q.kind ?? null) }
+              : {}),
           },
         })
         .select("id")
@@ -1125,13 +1151,32 @@ function ConfigView({ planId }: { planId: string }) {
                                 Question mode
                               </div>
                               <Segmented
-                                options={["medium", "hard"] as const}
-                                value={difficulty}
+                                options={
+                                  questionType === "mcq"
+                                    ? (["mixed", "medium", "hard"] as const)
+                                    : (["medium", "hard"] as const)
+                                }
+                                value={effectiveDifficulty}
                                 onChange={setDifficulty}
-                                getLabel={difficultyLabel}
+                                getLabel={levelLabel}
                                 className="h-10"
                               />
                             </div>
+                          )}
+
+                          {supportsModes && practiceMode === "learning" && (
+                            <label className="flex min-h-11 items-center justify-between gap-3 text-sm">
+                              <span>Encouragement messages</span>
+                              <input
+                                type="checkbox"
+                                checked={praiseOn}
+                                onChange={(event) => {
+                                  setPraiseOn(event.target.checked);
+                                  setPraiseEnabled(event.target.checked);
+                                }}
+                                className="h-5 w-5 accent-[var(--primary)]"
+                              />
+                            </label>
                           )}
 
                           {supportsTimer && <TimerPicker choice={timer} />}
@@ -1153,7 +1198,7 @@ function ConfigView({ planId }: { planId: string }) {
                       <Play className="h-4 w-4" />
                     )}
                     {practiceLoading
-                      ? "Building your set…"
+                      ? buildStep || "Building your set…"
                       : questionType === "flashcard"
                         ? resumable
                           ? "Start new flash cards"
@@ -1208,6 +1253,9 @@ function SessionView({
   // come back yet. Without this the option buttons stay live across the round
   // trip and a second tap answers the question twice.
   const [gradingIds, setGradingIds] = useState<Record<string, true>>({});
+  // Questions v2: per-answer kind, right or wrong, time taken and the challenge
+  // tap ("slides" / "explain"), saved with the set as the student goes.
+  const [answerLog, setAnswerLog] = useState<AnswerLog>({});
   const [examSubmitted, setExamSubmitted] = useState(false);
   const [revealedEssays, setRevealedEssays] = useState<Record<string, boolean>>({});
   const [startedAt, setStartedAt] = useState<number | null>(null);
@@ -1245,6 +1293,8 @@ function SessionView({
   // sent this set. Null for anything built from the student's own material, so
   // every challenge-only behaviour below is off for ordinary practice.
   const challengeId = (session?.feedback as { challenge_id?: string } | null)?.challenge_id ?? null;
+  // Mixed sets: each question's kind, by position (null for sets made before).
+  const kinds = (session?.feedback as { kinds?: (string | null)[] } | null)?.kinds ?? null;
 
   useEffect(() => {
     if (!user) return;
@@ -1340,6 +1390,8 @@ function SessionView({
             review?: StudyReview;
           } | null;
           if (typeof fb?.time_taken_seconds === "number") setElapsedSec(fb.time_taken_seconds);
+          const log = (sessionRow.feedback as { answer_log?: AnswerLog } | null)?.answer_log;
+          if (log && typeof log === "object") setAnswerLog(log);
           if (fb?.review) setReview(fb.review);
         } else if (sessionRow.status !== "completed") {
           // Resuming an unfinished set - restore the autosaved draft so the
@@ -1352,6 +1404,8 @@ function SessionView({
           if (fb?.draftAnswers && typeof fb.draftAnswers === "object") {
             setAnswers(fb.draftAnswers);
           }
+          const log = (sessionRow.feedback as { answer_log?: AnswerLog } | null)?.answer_log;
+          if (log && typeof log === "object") setAnswerLog(log);
           if (modeSession) {
             if (fb?.draftGrades && typeof fb.draftGrades === "object") setGrades(fb.draftGrades);
             if (fb?.draftRevealed && typeof fb.draftRevealed === "object") {
@@ -1442,6 +1496,7 @@ function SessionView({
             draftAnswers: answers,
             draftGrades: grades,
             draftRevealed: revealedEssays,
+            ...(Object.keys(answerLog).length ? { answer_log: answerLog } : {}),
           },
         })
         .eq("id", session.id)
@@ -1450,7 +1505,7 @@ function SessionView({
         });
     }, 800);
     return () => window.clearTimeout(timer);
-  }, [answers, grades, revealedEssays, completed, isFlashcards, session, mode]);
+  }, [answers, grades, revealedEssays, answerLog, completed, isFlashcards, session, mode]);
 
   // The countdown. Only runs while a timed set is actually open, so an untimed
   // or finished set never schedules an interval. Recomputed from the wall clock
@@ -1755,6 +1810,8 @@ function SessionView({
           mode,
           time_taken_seconds: elapsed,
           review: review ?? null,
+          ...(kinds ? { kinds } : {}),
+          ...(Object.keys(answerLog).length ? { answer_log: answerLog } : {}),
         },
         completed_at: new Date().toISOString(),
       })
@@ -1947,6 +2004,111 @@ function SessionView({
       ? Math.round((answeredCount / totalQuestions) * 100)
       : 0;
   const showSessionProgress = !loading && !completed && (isFlashcards ? !fcDone : true);
+
+  // Questions v2: Learning-mode multiple-choice sets of the student's own get
+  // the one-question-per-screen flow. Exam mode, essays, flashcards and Battle
+  // Royale (challengeId) sets keep the screens below unchanged.
+  const focused =
+    !loading &&
+    !!session &&
+    mode === "learning" &&
+    !challengeId &&
+    questions.length > 0 &&
+    questions.every((question) => question.question_type === "mcq");
+
+  // "Practise what I missed": a new Learning set from this set's misses, with
+  // the same questions in a new order. No AI call and no cookies.
+  const [copying, setCopying] = useState(false);
+  const practiseMissed = async () => {
+    if (!user || !session || copying) return;
+    const missed = questions
+      .map((question, position) => ({ question, position }))
+      .filter(({ question }) => !isGradeCorrect(grades[question.id]) && question.correct_answer);
+    if (!missed.length) return;
+    setCopying(true);
+    try {
+      const order = [...missed].sort(() => Math.random() - 0.5);
+      const { data, error } = await db
+        .from("study_sessions")
+        .insert({
+          user_id: user.id,
+          plan_id: session.plan_id,
+          topic_id: session.topic_id,
+          question_type: "mcq",
+          requested_count: order.length,
+          total_questions: order.length,
+          feedback: {
+            mode: "learning",
+            retry_of: session.id,
+            ...(kinds ? { kinds: order.map(({ position }) => kinds[position] ?? null) } : {}),
+          },
+        })
+        .select("id")
+        .single();
+      if (error) throw error;
+      const newId = (data as { id: string }).id;
+      const { error: qErr } = await db.from("study_questions").insert(
+        order.map(({ question }, position) => ({
+          user_id: user.id,
+          session_id: newId,
+          plan_id: session.plan_id,
+          topic_id: session.topic_id,
+          question_type: "mcq",
+          prompt: question.prompt,
+          options: question.options ?? [],
+          correct_answer: question.correct_answer,
+          explanation: question.explanation ?? "",
+          rubric: question.rubric ?? [],
+          difficulty: question.difficulty ?? "medium",
+          source_refs: question.source_refs ?? [],
+          position,
+        })),
+      );
+      if (qErr) throw qErr;
+      navigate({ to: "/app/practice", search: { plan: planId, session: newId, mode: "learning" } });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not make that set");
+    } finally {
+      setCopying(false);
+    }
+  };
+
+  if (focused) {
+    return (
+      <div className="gd-content-page min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+        <FocusedLearningSet
+          key={session.id}
+          title={topicTitle || "Practice"}
+          questions={questions}
+          kinds={kinds}
+          answers={answers}
+          grades={grades}
+          gradingIds={gradingIds}
+          log={answerLog}
+          onLog={(id, entry) => setAnswerLog((current) => ({ ...current, [id]: entry }))}
+          onCheck={(question, optionId) => answerLearningMcq(question, optionId)}
+          completed={completed}
+          finishing={reviewLoading}
+          onFinish={() => void finishLearning()}
+          onClose={backToTopics}
+          onNewSet={backToTopics}
+          onPractiseMissed={() => void practiseMissed()}
+          secondsLeft={secondsLeft}
+          feedbackSlot={
+            user ? (
+              <SetFeedbackCard
+                sessionId={sessionId}
+                userId={user.id}
+                score={scorePercentage}
+                field={fieldOf(profile)}
+                confusing={incorrectQuestions.map((q) => ({ id: q.id, prompt: q.prompt }))}
+              />
+            ) : null
+          }
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="gd-content-page min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-6 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:px-6 sm:py-8 lg:px-8">

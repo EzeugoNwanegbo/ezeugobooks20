@@ -68,6 +68,7 @@ html {
   --color-pop-2: var(--pop-2);
   --color-pop-foreground: var(--pop-foreground);
   --color-leaf: var(--leaf);
+  --color-success: var(--success);
 
   /* THE KEYED PLATE type system - one voice, two jobs.
      A reference plate is set in a single workhorse face; what varies is size,
@@ -160,6 +161,8 @@ html {
      this sits at hue ~6° against copper's ~33° and carries roughly twice the
      saturation. 5.6:1 on Black, 4.6:1 on --surface-elevated. */
   --destructive: #d0685b;
+  /* Right answers in practice (questions v2): the one colour added for it. */
+  --success: #93b384;
   --destructive-foreground: #150c09;
 
   --border: rgba(233, 224, 209, 0.14);
@@ -282,6 +285,8 @@ html {
 
   /* Red stays red on paper too. Hue ~6° against the copper's ~33°. 5.2:1. */
   --destructive: #9e3a2f;
+  /* Right answers in practice (questions v2): the one colour added for it. */
+  --success: #3d6a3c;
   --destructive-foreground: #fbf7ef;
 
   /* Plate rules: hairlines, not grey slabs. Alpha Black, so the one token works
@@ -420,6 +425,8 @@ html {
   --coral-foreground: #fffdf7;
 
   --destructive: #a52216;
+  /* Right answers in practice (questions v2): the one colour added for it. */
+  --success: #2f6b34;
   --destructive-foreground: #fffdf7;
 
   /* Rules are ink. There are no hairlines here. */
@@ -545,6 +552,8 @@ html {
   --coral-foreground: #23262b;
 
   --destructive: #d2685c;
+  /* Right answers in practice (questions v2): the one colour added for it. */
+  --success: #9cc08b;
   --destructive-foreground: #1a1c20;
 
   /* Borders are the thing neomorphism replaces with light. They stay defined

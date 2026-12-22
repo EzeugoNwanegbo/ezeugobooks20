@@ -83,6 +83,8 @@ export type GeneratedQuestion = {
   rubric?: string[];
   difficulty?: string;
   source_refs?: unknown[];
+  /** Mixed sets (questions v2): recall, applied or challenge. */
+  kind?: "recall" | "applied" | "challenge";
 };
 
 export type StudyReview = {
@@ -334,7 +336,8 @@ export async function generateStudyQuestions({
   excludePrompts?: string[];
   difficultyHint?: "easier" | "medium" | "harder";
   // Explicit student-chosen level; overrides the adaptive difficultyHint.
-  difficulty?: "easy" | "medium" | "hard";
+  // "mixed" (questions v2): recall + applied + challenge, ordered by the server.
+  difficulty?: "easy" | "medium" | "hard" | "mixed";
   // Questions v2: this student's own feedback and scores (question-tuning.ts).
   tuning?: import("@/lib/question-tuning").Tuning;
   // Optional: how many questions exist so far, out of how many were asked
