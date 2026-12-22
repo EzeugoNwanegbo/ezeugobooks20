@@ -13,17 +13,7 @@
 //
 // Exam mode, essays, flashcards and Battle Royale sets never come here.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import {
-  ArrowRight,
-  BookOpen,
-  Check,
-  CheckCircle2,
-  Lightbulb,
-  Share2,
-  X,
-  XCircle,
-} from "lucide-react";
-import { toast } from "sonner";
+import { ArrowRight, BookOpen, Check, CheckCircle2, Lightbulb, X, XCircle } from "lucide-react";
 import type { QuestionRow } from "@/lib/studybody-data";
 import {
   praiseAfter,
@@ -34,7 +24,6 @@ import {
 } from "@/lib/praise";
 import { PRAISE } from "@/lib/praise-messages";
 import { loadCitedSlides, refLabels, type CitedSlide } from "@/lib/question-slides";
-import { shareScore } from "@/lib/share-score";
 
 export type QuestionKind = "recall" | "applied" | "challenge";
 
@@ -704,17 +693,6 @@ function EndReport({
       : `${lead} ${missed.length} misses. Start with the slides behind the first:`;
   }, [perfect, firstMiss, right, total, missed.length]);
 
-  const share = async () => {
-    const r = await shareScore({
-      topic: title,
-      score: right,
-      total,
-      challenge: ch.length ? { right: chRight, total: ch.length } : null,
-    });
-    if (r === "downloaded") toast.success("Score image saved");
-    if (r === "failed") toast.error("Could not make the image");
-  };
-
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col px-5 pb-10 pt-2">
       <div className="-ml-3 flex h-[52px] items-center">
@@ -792,34 +770,6 @@ function EndReport({
       </div>
 
       <section className="mt-[30px] border-t border-border pt-[22px]">{feedbackSlot}</section>
-
-      <section className="mt-[30px] flex flex-col gap-3">
-        <div
-          className="flex flex-col gap-1 rounded-[18px] border border-border bg-surface p-5"
-          aria-hidden
-        >
-          <div className="font-mono text-sm text-muted-foreground">G&amp;D · PRACTICE</div>
-          <div className="mt-2 text-xl font-semibold">{title}</div>
-          <div className="mt-3.5 flex items-baseline gap-3">
-            <span className="text-[44px] font-light tracking-[-0.03em]">
-              {right}/{total}
-            </span>
-            {ch.length > 0 && (
-              <span className="font-mono text-sm text-leaf">
-                Challenge {chRight}/{ch.length}
-              </span>
-            )}
-          </div>
-          <div className="mt-2.5 font-mono text-sm text-muted-foreground">gd1.online</div>
-        </div>
-        <button
-          type="button"
-          onClick={() => void share()}
-          className="flex h-12 items-center justify-center gap-2 rounded-[14px] border border-input text-[15px] font-semibold"
-        >
-          <Share2 className="h-[18px] w-[18px]" aria-hidden /> Share score
-        </button>
-      </section>
 
       {sheet && <SlidesSheet sheet={sheet} onClose={closeSheet} />}
     </div>
