@@ -2715,7 +2715,7 @@ export function ChatPage() {
 
   // The header names the conversation (redesign phase 3).
   const firstQuestion = messages.find((m) => m.role === "user")?.content ?? "";
-  const chatTitle = firstQuestion ? conversationTitle(firstQuestion) : "New question";
+  const chatTitle = firstQuestion ? conversationTitle(firstQuestion) : "New chat";
 
   // What the input box says it is searching (redesign phase 3).
   const scopeLabel = (() => {
@@ -2824,7 +2824,7 @@ export function ChatPage() {
               {!emptyChat && (
                 <button type="button" onClick={newChat}>
                   <Plus className="h-4 w-4" aria-hidden="true" />
-                  New question
+                  New chat
                 </button>
               )}
             </div>

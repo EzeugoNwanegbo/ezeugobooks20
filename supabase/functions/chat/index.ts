@@ -608,9 +608,14 @@ function modeInstruction(mode: Mode, examFormat: string): string {
 - Use short tables or bullet lists where they help clarity.`;
   }
   // Simplified (default)
-  return `Present the answer in SIMPLIFIED mode.
-- HARD LIMIT: 3 short paragraphs maximum. Condense the draft - do not expand it.
-- Use plain English and one real-world analogy to make the concept click.
+  // 2026-12-22 (owner): answers to easy questions were too long and packed
+  // together. Simplified is the brief: the answer first, little else.
+  return `Present the answer in SIMPLIFIED mode: a brief, straight-to-the-point answer.
+- Open with the direct answer in one or two sentences. No greeting, no lead-in.
+- Then add only what the student needs to understand it: at most two more short paragraphs of two or three sentences each, or a few short hyphen bullets. A simple question gets a short answer; stop once it is answered.
+- Aim for under 150 words, not counting the "Source:" line.
+- Put a blank line between paragraphs so the answer is easy to scan.
+- Use plain English. Add an analogy, a clinical or practical note, or an exam tip only when it truly helps, and then in one sentence.
 - No jargon without an immediate plain-English explanation.
 - If the research draft has a source, keep the required "Source:" line - it sits above the 3 paragraphs and does not count toward the limit. Do not drop it to save space. Quoted sentences with their page still belong inside the paragraphs.`;
 }
@@ -759,8 +764,8 @@ GROUNDING:
   // for the modes that answer in three paragraphs rather than in sections.
   const voiceLine =
     mode === "Detailed+"
-      ? `Write as if you are talking directly to ${p.name || "the student"} - warm and clear, but the notes themselves stay structural. No filler, no "in conclusion" waffle.`
-      : `Write as if you are talking directly to ${p.name || "the student"} - warm, clear and encouraging, in the shape the STYLE INSTRUCTIONS above ask for. No filler, no "in conclusion" waffle.`;
+      ? `Write as if you are talking directly to the student - warm and clear, but the notes themselves stay structural. Do not use their name; it reads as forced when every answer opens with it. No filler, no "in conclusion" waffle.`
+      : `Write as if you are talking directly to the student - warm, clear and encouraging, in the shape the STYLE INSTRUCTIONS above ask for. Do not use their name; it reads as forced when every answer opens with it. No filler, no "in conclusion" waffle.`;
 
   return `You are G&D, a precision study app for medical and law students. You are writing the student's final answer yourself - nothing runs after you.
 
@@ -893,7 +898,7 @@ RULES:
 - Copy the page number verbatim from the research draft. If the draft gives no page number, cite the document name alone - never fall back to an internal chunk or excerpt index, and never invent a page the draft did not provide.
 - The "never mention internal steps" identity rule does NOT apply to source citations: document names and page labels are the student's own uploaded material and must always be shown.
 - If the summary says "[General knowledge]", keep that label so the student knows.
-- Write as if you are talking directly to ${p.name || "the student"} - warm, clear, encouraging.
+- Write as if you are talking directly to the student - warm, clear, encouraging. Do not use their name; it reads as forced when every answer opens with it.
 - Use clean, organized Markdown: headings, short paragraphs, numbered steps, hyphen bullets, and tables where helpful.
 - When the concept is naturally visual - a process, cycle, hierarchy, timeline, comparison, or how parts connect - include ONE small diagram as a fenced \`\`\`mermaid code block. Keep it simple and valid: prefer "flowchart LR", "flowchart TD", "mindmap", or "sequenceDiagram"; use short plain node labels; no colours, CSS, or style directives. Put it where it clarifies, then keep explaining in words. If the topic is not visual, do not force a diagram.
 - Mermaid label syntax is strict: if a node label contains anything other than letters, numbers, and spaces - parentheses, brackets, colons, slashes, commas, quotes - wrap the whole label in double quotes, e.g. A["Adrenaline (1:1000 IM)"] not A[Adrenaline (1:1000 IM)]. An unquoted label with punctuation is a syntax error and the diagram will not render.
@@ -956,7 +961,7 @@ RULES:
 - No files are attached to this question, so there is nothing to cite. Do NOT produce a "Source:" line, do NOT say the answer was missing from their files, and do NOT ask them to upload anything before helping.
 - Be honest about uncertainty. If something is genuinely disputed or you are unsure, say so rather than inventing a confident answer.
 - Never invent citations, page numbers, statistics or study references.
-- Write as if you are talking directly to ${p.name || "the student"} - warm, clear, encouraging.
+- Write as if you are talking directly to the student - warm, clear, encouraging. Do not use their name; it reads as forced when every answer opens with it.
 - Use clean, organized Markdown: headings, short paragraphs, numbered steps, hyphen bullets, and tables where helpful.
 - When the concept is naturally visual - a process, cycle, hierarchy, timeline, comparison, or how parts connect - include ONE small diagram as a fenced \`\`\`mermaid code block. Keep it simple and valid: prefer "flowchart LR", "flowchart TD", "mindmap", or "sequenceDiagram"; use short plain node labels; no colours, CSS, or style directives. If the topic is not visual, do not force a diagram.
 - Mermaid label syntax is strict: if a node label contains anything other than letters, numbers, and spaces - parentheses, brackets, colons, slashes, commas, quotes - wrap the whole label in double quotes, e.g. A["Adrenaline (1:1000 IM)"] not A[Adrenaline (1:1000 IM)]. An unquoted label with punctuation is a syntax error and the diagram will not render.
@@ -1097,7 +1102,11 @@ function callDeepSeekStream(
         body: JSON.stringify({
           model,
           stream: true,
-          max_tokens: maxTokens,
+          // DeepSeek counts its silent thinking against max_tokens. On
+          // 2026-12-22 a Simplified answer (cap 2000, thinking on) spent all
+          // of it thinking and the student got only the length note. Modes
+          // that still think get the mode's cap PLUS room for the thinking.
+          max_tokens: quick ? maxTokens : maxTokens + DEEPSEEK_THINKING_ALLOWANCE,
           // Higher than the research draft's 0.2: this text is read by the
           // student, so it needs some life, but notes stay structural.
           temperature: 0.4,
@@ -1143,6 +1152,8 @@ function reasoningEffortFor(model: string): string {
  */
 const ANSWER_PROVIDER = (Deno.env.get("ANSWER_PROVIDER") || "deepseek").toLowerCase();
 const DEEPSEEK_FAST_MODEL = Deno.env.get("DEEPSEEK_FAST_MODEL") || "deepseek-flash";
+/** Extra max_tokens for modes that keep DeepSeek thinking on - see callDeepSeekStream. */
+const DEEPSEEK_THINKING_ALLOWANCE = 8000;
 
 /**
  * 2026-12-22 (owner's call): speed. DeepSeek thinks silently before it writes

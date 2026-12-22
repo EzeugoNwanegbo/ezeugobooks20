@@ -593,7 +593,7 @@ function AppLayout() {
 
   // ── The sidebar (redesign phase 2) ──────────────────────────────────────
   // One body for both the desktop column and the phone drawer, top to bottom:
-  // logo + collapse, New question, STUDY, COMPETE (folded), RECENT, the
+  // logo + collapse, New chat, STUDY, COMPETE (folded), RECENT, the
   // questions-left meter, and the profile row whose menu holds the rest.
   const STUDY_LINKS = [
     { to: "/app/chat", label: "Ask", icon: MessageSquare, also: [] as string[] },
@@ -707,11 +707,11 @@ function AppLayout() {
           type="button"
           className="gd-sb-new"
           onClick={openNewChat}
-          aria-label={collapsed ? "New question" : undefined}
-          title={collapsed ? "New question" : undefined}
+          aria-label={collapsed ? "New chat" : undefined}
+          title={collapsed ? "New chat" : undefined}
         >
           <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
-          {!collapsed && <span>New question</span>}
+          {!collapsed && <span>New chat</span>}
         </button>
 
         <div className="gd-sb-scroll gd-no-scrollbar">
