@@ -993,7 +993,7 @@ function ConfigView({ planId }: { planId: string }) {
                                     ),
                                   )
                                 }
-                                className="mt-1 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm outline-none transition-colors focus:border-pop/50 focus:ring-2 focus:ring-pop/40"
+                                className="mt-1 w-full rounded-xl border border-input bg-transparent px-3 py-2 text-sm outline-none transition-colors focus:border-pop/50 focus:ring-2 focus:ring-pop/40"
                               />
                             </label>
                             <label className="text-xs font-medium text-muted-foreground">
@@ -1011,7 +1011,7 @@ function ConfigView({ planId }: { planId: string }) {
                                     ),
                                   )
                                 }
-                                className="mt-1 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm outline-none transition-colors focus:border-pop/50 focus:ring-2 focus:ring-pop/40"
+                                className="mt-1 w-full rounded-xl border border-input bg-transparent px-3 py-2 text-sm outline-none transition-colors focus:border-pop/50 focus:ring-2 focus:ring-pop/40"
                               />
                             </label>
                           </div>
@@ -1060,7 +1060,7 @@ function ConfigView({ planId }: { planId: string }) {
                               setCount(clampCount(Number.parseInt(event.target.value, 10)))
                             }
                             placeholder={`How many? (1-${MAX_GENERATED_QUESTIONS})`}
-                            className="mt-2 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm outline-none transition-colors focus:border-pop/50 focus:ring-2 focus:ring-pop/40"
+                            className="mt-2 w-full rounded-xl border border-input bg-transparent px-3 py-2 text-sm outline-none transition-colors focus:border-pop/50 focus:ring-2 focus:ring-pop/40"
                           />
                         )}
                       </>
@@ -2418,7 +2418,7 @@ function SessionView({
                           }))
                         }
                         placeholder="Write your answer"
-                        className="mt-3 min-h-28 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm outline-none transition-colors focus:border-pop/50 focus:ring-2 focus:ring-pop/40 disabled:opacity-70"
+                        className="mt-3 min-h-28 w-full rounded-xl border border-input bg-transparent px-3 py-2 text-sm outline-none transition-colors focus:border-pop/50 focus:ring-2 focus:ring-pop/40 disabled:opacity-70"
                       />
                     )}
                     {completed && (

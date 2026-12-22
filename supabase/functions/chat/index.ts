@@ -183,7 +183,10 @@ const MAX_DOC_CHARS_TOTAL = 60_000;
 function answerTokenCap(mode: Mode | undefined): number {
   switch (mode) {
     case "Simplified":
-      return 2000;
+      // 3000, not 2000: a chapter simplified in plain language (allowed by
+      // the Simplified style rules) ran into the old cap and ended in the
+      // "ask continue" note. An ordinary answer still stops far short of it.
+      return 3000;
     case "Storytelling":
       return 2500;
     case "Detailed":
@@ -613,7 +616,8 @@ function modeInstruction(mode: Mode, examFormat: string): string {
   return `Present the answer in SIMPLIFIED mode: a brief, straight-to-the-point answer.
 - Open with the direct answer in one or two sentences. No greeting, no lead-in.
 - Then add only what the student needs to understand it: at most two more short paragraphs of two or three sentences each, or a few short hyphen bullets. A simple question gets a short answer; stop once it is answered.
-- Aim for under 150 words, not counting the "Source:" line.
+- For an ordinary question, aim for under 150 words, not counting the "Source:" line.
+- EXCEPTION: when the student asks you to simplify, summarise or explain a whole chapter, section or range of pages, cover all of it in plain language rather than cutting it short: a few short headed sections, each two or three sentences or a few bullets, in the order the text goes. Still no padding.
 - Put a blank line between paragraphs so the answer is easy to scan.
 - Use plain English. Add an analogy, a clinical or practical note, or an exam tip only when it truly helps, and then in one sentence.
 - No jargon without an immediate plain-English explanation.

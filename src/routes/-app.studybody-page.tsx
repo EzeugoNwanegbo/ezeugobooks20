@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { BrainCircuit, Check, ChevronRight, FileText, Play, Plus, Zap } from "lucide-react";
+import { BrainCircuit, Check, ChevronRight, FileText, Play, Plus, Search, Zap } from "lucide-react";
 import { StageProgress, type ProgressStage } from "@/components/stage-progress";
 import { ChallengeFriendButton } from "@/components/challenge-friend-button";
 import { friendList, socialEnabled, MAX_CHALLENGE_QUESTIONS } from "@/lib/social";
@@ -175,6 +175,7 @@ export function StudyBodyPage() {
   const [hasFriends, setHasFriends] = useState(false);
   // Purely presentational folds. Neither changes what gets built.
   const [showAllDocs, setShowAllDocs] = useState(false);
+  const [docQuery, setDocQuery] = useState("");
   const [showAllPlans, setShowAllPlans] = useState(false);
 
   const timer = useTimerChoice(straightCount);
@@ -385,7 +386,16 @@ export function StudyBodyPage() {
   const needsTopic = selectedPages > TOPIC_REQUIRED_PAGES;
   const mixedEssay = Math.min(straightEssay ?? straightInSplit(straightCount).essay, straightCount);
 
-  const visibleDocs = showAllDocs ? docs : docs.slice(0, DOC_PREVIEW_COUNT);
+  // Search matches the file name or its folder. While searching, every match
+  // shows; the preview limit is only for browsing.
+  const query = docQuery.trim().toLowerCase();
+  const matchingDocs = query
+    ? docs.filter((doc) =>
+        `${doc.file_name} ${folderName(doc) || ""}`.toLowerCase().includes(query),
+      )
+    : docs;
+  const visibleDocs =
+    query || showAllDocs ? matchingDocs : matchingDocs.slice(0, DOC_PREVIEW_COUNT);
   const visiblePlans = showAllPlans ? plans : plans.slice(0, PLAN_PREVIEW_COUNT);
 
   return (
@@ -508,6 +518,22 @@ export function StudyBodyPage() {
                 </Link>
               ) : (
                 <>
+                  {docs.length > 1 && (
+                    <label className="mb-3 flex items-center gap-2 rounded-xl border border-border bg-transparent px-3 py-2.5 transition-colors focus-within:border-pop focus-within:ring-2 focus-within:ring-pop/20">
+                      <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <input
+                        type="search"
+                        value={docQuery}
+                        onChange={(event) => setDocQuery(event.target.value)}
+                        placeholder="Search your files"
+                        aria-label="Search your files"
+                        className="w-full appearance-none bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                      />
+                    </label>
+                  )}
+                  {query && visibleDocs.length === 0 && (
+                    <p className="text-xs text-muted-foreground">No files match "{docQuery.trim()}".</p>
+                  )}
                   {/* Chips that wrap, not a list that scrolls. A scrolling box
                       inside a scrolling page is the worst thing to operate on a
                       phone, and this one held the choice everything else needs. */}
@@ -541,7 +567,7 @@ export function StudyBodyPage() {
                       );
                     })}
                   </div>
-                  {docs.length > DOC_PREVIEW_COUNT && (
+                  {!query && docs.length > DOC_PREVIEW_COUNT && (
                     <button
                       type="button"
                       onClick={() => setShowAllDocs((value) => !value)}
@@ -569,7 +595,7 @@ export function StudyBodyPage() {
                 }
                 aria-label="Topic the questions should cover"
                 aria-required={needsTopic}
-                className={`w-full rounded-xl border bg-background px-3 py-2.5 text-sm outline-none transition-colors focus:border-pop focus:ring-2 focus:ring-pop/20 ${
+                className={`w-full rounded-xl border bg-transparent px-3 py-2.5 text-sm outline-none transition-colors focus:border-pop focus:ring-2 focus:ring-pop/20 ${
                   needsTopic && !aiNote.trim() ? "border-pop/50" : "border-border"
                 }`}
               />
@@ -620,7 +646,7 @@ export function StudyBodyPage() {
                     }
                     placeholder={`How many? (1-${MAX_GENERATED_QUESTIONS})`}
                     aria-label={`Number of questions, 1 to ${MAX_GENERATED_QUESTIONS}`}
-                    className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-none transition-colors focus:border-pop focus:ring-2 focus:ring-pop/20"
+                    className="w-full rounded-xl border border-border bg-transparent px-3 py-2.5 text-sm outline-none transition-colors focus:border-pop focus:ring-2 focus:ring-pop/20"
                   />
                 ) : (
                   <button
@@ -675,7 +701,7 @@ export function StudyBodyPage() {
                         );
                       }}
                       aria-label="Number of written cards in the set"
-                      className="w-20 rounded-lg border border-input bg-background px-2 py-1.5 text-right text-sm tabular-nums outline-none focus:border-pop/50 focus:ring-2 focus:ring-pop/40"
+                      className="w-20 rounded-lg border border-input bg-transparent px-2 py-1.5 text-right text-sm tabular-nums outline-none focus:border-pop/50 focus:ring-2 focus:ring-pop/40"
                     />
                   </label>
                 )}
