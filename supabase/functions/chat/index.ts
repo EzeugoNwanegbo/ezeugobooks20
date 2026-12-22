@@ -1081,27 +1081,40 @@ function callDeepSeekStream(
   messages: ChatBody["messages"],
   timeoutMs: number,
   maxTokens = 8192,
+  mode?: Mode,
 ): Promise<Response> {
-  return fetchWithTimeout(
-    "https://api.deepseek.com/v1/chat/completions",
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
+  // See isQuickMode: quick modes answer on Flash with thinking off.
+  const quick = isQuickMode(mode);
+  const send = (model: string) =>
+    fetchWithTimeout(
+      "https://api.deepseek.com/v1/chat/completions",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          stream: true,
+          max_tokens: maxTokens,
+          // Higher than the research draft's 0.2: this text is read by the
+          // student, so it needs some life, but notes stay structural.
+          temperature: 0.4,
+          ...(quick ? { thinking: { type: "disabled" } } : {}),
+          messages: [{ role: "system", content: systemPrompt }, ...messages],
+        }),
       },
-      body: JSON.stringify({
-        model: Deno.env.get("DEEPSEEK_MODEL") || "deepseek-v4-pro",
-        stream: true,
-        max_tokens: maxTokens,
-        // Higher than the research draft's 0.2: this text is read by the
-        // student, so it needs some life, but notes stay structural.
-        temperature: 0.4,
-        messages: [{ role: "system", content: systemPrompt }, ...messages],
-      }),
-    },
-    timeoutMs,
-  );
+      timeoutMs,
+    );
+  const proModel = Deno.env.get("DEEPSEEK_MODEL") || "deepseek-v4-pro";
+  if (!quick) return send(proModel);
+  return send(DEEPSEEK_FAST_MODEL).then(async (resp) => {
+    // An unknown fast-model name is a 400/404: fall back to the Pro model.
+    if (resp.status !== 400 && resp.status !== 404) return resp;
+    console.error("DeepSeek fast model rejected:", resp.status, await resp.text());
+    return send(proModel);
+  });
 }
 
 /**
@@ -1131,6 +1144,17 @@ function reasoningEffortFor(model: string): string {
 const ANSWER_PROVIDER = (Deno.env.get("ANSWER_PROVIDER") || "deepseek").toLowerCase();
 const DEEPSEEK_FAST_MODEL = Deno.env.get("DEEPSEEK_FAST_MODEL") || "deepseek-flash";
 
+/**
+ * 2026-12-22 (owner's call): speed. DeepSeek thinks silently before it writes
+ * unless told not to, and the student watches a blank screen meanwhile. Every
+ * mode except Detailed and Detailed+ now answers on Flash with thinking off;
+ * those two keep the Pro model and its thinking, where depth is the point.
+ * Undefined mode (small talk) counts as quick.
+ */
+function isQuickMode(mode: Mode | undefined): boolean {
+  return mode !== "Detailed" && mode !== "Detailed+";
+}
+
 function answerTarget(openAiKey: string, openAiModel: string) {
   const dsKey = Deno.env.get("DEEPSEEK_API_KEY");
   if (ANSWER_PROVIDER === "deepseek" && dsKey) {
@@ -1158,6 +1182,7 @@ async function callGPTStream(
   model: string,
   systemPrompt: string,
   messages: ChatBody["messages"],
+  mode?: Mode,
 ): Promise<Response> {
   const t = answerTarget(apiKey, model);
   const send = (m: string) =>
@@ -1176,6 +1201,7 @@ async function callGPTStream(
                 stream: true,
                 max_tokens: 8192,
                 temperature: 0.4,
+                ...(isQuickMode(mode) ? { thinking: { type: "disabled" } } : {}),
                 messages: [{ role: "system", content: systemPrompt }, ...messages],
               }
             : {
@@ -2061,7 +2087,7 @@ async function openAIRewriteResponse({
   // the error status the way progressStreamResponse has to.
   progress?: AnswerProgressEvent[];
 }): Promise<Response> {
-  const gptResp = await callGPTStream(apiKey, answerModel(mode), systemPrompt, messages);
+  const gptResp = await callGPTStream(apiKey, answerModel(mode), systemPrompt, messages, mode);
 
   if (!gptResp.ok) {
     const text = await gptResp.text();
@@ -2099,6 +2125,7 @@ async function deepSeekNotesResponse({
   timeoutMs,
   progress = [],
   maxTokens,
+  mode,
 }: {
   apiKey: string;
   systemPrompt: string;
@@ -2108,10 +2135,12 @@ async function deepSeekNotesResponse({
   sources: WebSource[];
   timeoutMs: number;
   maxTokens?: number;
+  /** Picks Flash without thinking or Pro with it - see isQuickMode. */
+  mode?: Mode;
   /** Timeline frames flushed ahead of the answer - see openAIRewriteResponse. */
   progress?: AnswerProgressEvent[];
 }): Promise<Response> {
-  const resp = await callDeepSeekStream(apiKey, systemPrompt, messages, timeoutMs, maxTokens);
+  const resp = await callDeepSeekStream(apiKey, systemPrompt, messages, timeoutMs, maxTokens, mode);
 
   if (!resp.ok) {
     const text = await resp.text();
@@ -2600,6 +2629,7 @@ Answer the student's question by finding the exact relevant evidence in the uplo
 ${buildDeepSeekNotesSystemPrompt(body.profile, body.mode, interlink, useWebCurriculum, docs)}`,
           messages: deepSeekMessages,
           model: "deepseek-notes-library",
+          mode: body.mode,
           source,
           sources: webSources,
           timeoutMs: DEEPSEEK_DOCUMENT_TIMEOUT_MS,
@@ -2661,6 +2691,7 @@ Now produce the final answer STRICTLY following the ${body.mode} mode rules in y
           sources: webSources,
           timeoutMs: DEEPSEEK_DOCUMENT_TIMEOUT_MS,
           maxTokens: answerTokenCap(body.mode),
+          mode: body.mode,
           progress: [...docProgress, WRITING_FRAME],
         });
       }
@@ -2743,6 +2774,7 @@ ${deepSeekText}
 ${curriculumGuidance ? `Web curriculum guidance:\n${curriculumGuidance}\n\n` : ""}Now produce the final answer STRICTLY following the ${body.mode} mode rules in your system prompt. Do not exceed the length and structure limits for that mode. Do not add facts outside the research draft. Never mention the research draft, DeepSeek, GPT, OpenAI, or any internal step in your answer.`,
               },
             ],
+            body.mode,
           );
 
           if (!gptResp.ok) {
@@ -2786,6 +2818,7 @@ Prepare the factual draft for a final teaching answer.`,
           ),
           messages: deepSeekMessages,
           model: "deepseek-notes",
+          mode: body.mode,
           source,
           sources: webSources,
           timeoutMs: DEEPSEEK_CHAT_TIMEOUT_MS,

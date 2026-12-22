@@ -176,9 +176,14 @@ export async function fetchAiWithLimits(
   const { data, error } = await adminClient().rpc("reserve_ai_provider_budget", {
     p_output_tokens: outputTokens,
     p_input_chars: inputChars,
-    p_call_limit: positiveSetting("AI_DAILY_PROVIDER_CALL_LIMIT", 100),
-    p_output_limit: positiveSetting("AI_DAILY_OUTPUT_TOKEN_LIMIT", 300_000),
-    p_input_limit: positiveSetting("AI_DAILY_INPUT_CHAR_LIMIT", 2_000_000),
+    // 2026-12-22: raised with the move of everyday answers to DeepSeek Flash
+    // (about a third of Pro's price) and cookies going 10 -> 20. A full day at
+    // these caps on Flash costs less than a full day at the old caps on Pro.
+    // Output counts each call's reserved max_tokens, not what it wrote, so the
+    // old 300k stopped the whole site after about 36 answers.
+    p_call_limit: positiveSetting("AI_DAILY_PROVIDER_CALL_LIMIT", 250),
+    p_output_limit: positiveSetting("AI_DAILY_OUTPUT_TOKEN_LIMIT", 1_000_000),
+    p_input_limit: positiveSetting("AI_DAILY_INPUT_CHAR_LIMIT", 5_000_000),
   });
   if (error)
     throw new UsageLimitError("AI usage controls are unavailable. Please try again later.");
