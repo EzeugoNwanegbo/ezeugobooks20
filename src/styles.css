@@ -3594,6 +3594,16 @@ html.gd-low-power [style*="gd-dot-wave"] {
 .dark select {
   background-color: var(--surface);
 }
+/* Search bars are the exception: the field must match what surrounds it, or the
+   typing area reads as a darker box inside the bar. A field marked
+   bg-transparent, or sitting inside a styled search bar, keeps no fill. */
+.dark input.bg-transparent:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.dark .gd-textbook-search-bar input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.neo input.bg-transparent:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.neo .gd-textbook-search-bar input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
+  background-color: transparent;
+  box-shadow: none;
+}
 
 /* ═══════════════════════════════════════════════════════════════════════════
    NEOMORPHISM — structural section (.neo)

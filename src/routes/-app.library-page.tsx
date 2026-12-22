@@ -1930,7 +1930,7 @@ export function LibraryPage() {
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Search documents and folders..."
                     aria-label="Search documents and folders"
-                    className="h-10 w-full rounded-xl border border-border bg-background pl-9 pr-3 text-sm outline-none transition-colors focus:border-pop/50 focus:ring-2 focus:ring-pop/45 sm:w-64"
+                    className="h-10 w-full rounded-xl border border-border bg-transparent pl-9 pr-3 text-sm outline-none transition-colors focus:border-pop/50 focus:ring-2 focus:ring-pop/45 sm:w-64"
                   />
                 </div>
               )}
