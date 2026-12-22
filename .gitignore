@@ -58,3 +58,6 @@ credentials.json
 # `.env*` here, which would override the `!.env.example` negation above — do
 # not re-add it.
 .vercel
+
+# Question lab inputs/outputs (lecture text, student-graded sets): never committed
+lab/

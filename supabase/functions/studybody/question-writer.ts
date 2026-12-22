@@ -83,18 +83,33 @@ export function learnerLevel(profile: WriterProfile = {}): Learner {
   if (field === "medicine") {
     // The student's own answer wins over any guess from the year: schools
     // differ in when clinical years start.
-    if (/pre/.test(track)) return { field, stage: "preclinical", course, year, stageSource: "student" };
+    if (/pre/.test(track))
+      return { field, stage: "preclinical", course, year, stageSource: "student" };
     if (/final/.test(track)) return { field, stage: "final", course, year, stageSource: "student" };
-    if (/clinic/.test(track)) return { field, stage: "clinical", course, year, stageSource: "student" };
-    const stage: Stage = year === null || year <= 3 ? "preclinical" : year >= 6 ? "final" : "clinical";
+    if (/clinic/.test(track))
+      return { field, stage: "clinical", course, year, stageSource: "student" };
+    const stage: Stage =
+      year === null || year <= 3 ? "preclinical" : year >= 6 ? "final" : "clinical";
     return { field, stage, course, year, stageSource: "guess" };
   }
   if (field === "law") {
     if (/school|bar/.test(`${track} ${course}`.toLowerCase()))
       return { field, stage: "bar", course, year, stageSource: "student" };
-    return { field, stage: year !== null && year >= 3 ? "later" : "early", course, year, stageSource: "guess" };
+    return {
+      field,
+      stage: year !== null && year >= 3 ? "later" : "early",
+      course,
+      year,
+      stageSource: "guess",
+    };
   }
-  return { field, stage: year !== null && year >= 3 ? "later" : "early", course, year, stageSource: "guess" };
+  return {
+    field,
+    stage: year !== null && year >= 3 ? "later" : "early",
+    course,
+    year,
+    stageSource: "guess",
+  };
 }
 
 function learnerLine(l: Learner, p: WriterProfile): string {
@@ -196,7 +211,13 @@ const OBJECTIVE_HEADER =
  */
 export function findObjectives(units: Unit[]): string | null {
   const early = units.slice(0, 5);
-  const headed = early.find((u) => OBJECTIVE_HEADER.test(u.text.slice(0, 300)));
+  // Only the heading line: "contents" or "overview" inside ordinary prose
+  // ("the intra-abdominal contents") is not an objectives slide.
+  const heading = (u: Unit) => {
+    const first = u.text.split("\n").find((l) => l.trim()) ?? "";
+    return first.length <= 80 ? first : "";
+  };
+  const headed = early.find((u) => OBJECTIVE_HEADER.test(heading(u)));
   if (headed) return headed.text.slice(0, 1500);
   for (const u of early.slice(1)) {
     const lines = u.text
@@ -264,10 +285,10 @@ function levelGuide(l: Learner, applied: boolean): string {
   };
   const base =
     l.field === "medicine"
-      ? medicine[l.stage] ?? medicine.preclinical
+      ? (medicine[l.stage] ?? medicine.preclinical)
       : l.field === "law"
         ? `${law[l.stage] ?? law.early}\nNever mix countries' laws: use only the jurisdiction the material uses.`
-        : other[l.stage] ?? other.early;
+        : (other[l.stage] ?? other.early);
   return `MODE: APPLIED. The student must USE the material, not just recognise it. Every applied question needs at least TWO facts from the file.\n${base}`;
 }
 
@@ -331,6 +352,35 @@ const ESSAY_SHAPE = `{
   ]
 }`;
 
+/** The student's own feedback, already turned into instructions (src/lib/question-tuning.ts). */
+export interface Tuning {
+  pitch?: "harder" | "easier";
+  moreApplied?: boolean;
+  stayOnObjectives?: boolean;
+  clearer?: boolean;
+}
+
+export function tuningLines(t: Tuning | undefined): string {
+  if (!t) return "";
+  const lines: string[] = [];
+  if (t.pitch === "harder")
+    lines.push(
+      "They scored above 85% in their last two sets: pitch one step harder (more facts combined, closer distractors, fewer hints).",
+    );
+  if (t.pitch === "easier")
+    lines.push(
+      "They found the last two sets too hard and scored below 50%: pitch one step easier (fewer facts per question, clearer stems), still exam-style.",
+    );
+  if (t.moreApplied)
+    lines.push("They asked for fewer pure-recall questions: make most questions applied.");
+  if (t.stayOnObjectives)
+    lines.push(
+      "They said recent questions missed their exam focus: stay close to the lecturer's objectives and the main headings.",
+    );
+  if (t.clearer) lines.push("They found some questions unclear: keep stems plain and unambiguous.");
+  return lines.length ? `THIS STUDENT'S FEEDBACK:\n- ${lines.join("\n- ")}\n` : "";
+}
+
 export interface BatchPlan {
   kind: "section" | "linking" | "topup";
   count: number;
@@ -348,6 +398,7 @@ export function writerPrompt(opts: {
   map: string;
   batch: BatchPlan;
   exclude: string[];
+  tuning?: Tuning;
 }): string {
   const { batch } = opts;
   const task =
@@ -361,16 +412,23 @@ ${learnerLine(opts.learner, opts.profile)}
 
 TOPIC: ${typeof opts.topic === "object" && opts.topic ? JSON.stringify(opts.topic) : "(the material below)"}
 
-${opts.objectives ? `WHAT THE LECTURER WANTS STUDENTS TO KNOW (their objectives or outline - steer your questions by these; answers still come only from the material):\n${opts.objectives}\n` : ""}MAP OF THE WHOLE FILE (for context; do not write from slides you cannot read):
+${opts.objectives ? `WHAT THE LECTURER WANTS STUDENTS TO KNOW (their objectives or outline - steer your questions by these; answers still come only from the material):\n${opts.objectives}\n\n` : ""}MAP OF THE WHOLE FILE (for context; do not write from slides you cannot read):
 ${opts.map}
 
 ${task}
 Question type: ${opts.type === "mcq" ? "multiple choice, five options" : "written answer"}.
 
 ${levelGuide(opts.learner, opts.applied)}
-${opts.type === "mcq" ? WRITING_RULES : WRITING_RULES.split("EXAM FORMATS")[0]}
+${tuningLines(opts.tuning)}${opts.type === "mcq" ? WRITING_RULES : WRITING_RULES.split("EXAM FORMATS")[0]}
 Already asked (do NOT repeat or reword):
-${opts.exclude.length ? opts.exclude.slice(-60).map((p, i) => `${i + 1}. ${p}`).join("\n") : "(none)"}
+${
+  opts.exclude.length
+    ? opts.exclude
+        .slice(-60)
+        .map((p, i) => `${i + 1}. ${p}`)
+        .join("\n")
+    : "(none)"
+}
 
 MATERIAL:
 ${batch.material}
@@ -388,16 +446,23 @@ export function planBatches(
 ): BatchPlan[] {
   const n = Math.max(1, Math.ceil(target / batchSize));
   const whole = units.map(unitText).join("\n\n");
-  const wholeMaterial =
-    whole.length <= wholeFileBudget ? whole : keyPoints(units, wholeFileBudget);
+  const wholeMaterial = whole.length <= wholeFileBudget ? whole : keyPoints(units, wholeFileBudget);
   if (n === 1 || units.length < 3) {
-    return [{ kind: "section", count: target, material: wholeMaterial, labels: [units[0]?.label ?? "", units[units.length - 1]?.label ?? ""] }];
+    return [
+      {
+        kind: "section",
+        count: target,
+        material: wholeMaterial,
+        labels: [units[0]?.label ?? "", units[units.length - 1]?.label ?? ""],
+      },
+    ];
   }
   const linking = Math.min(batchSize, Math.max(1, Math.round(target / 5)));
   const rest = target - linking;
   const sections = sectionise(units, Math.max(1, Math.ceil(rest / batchSize)));
   const plans: BatchPlan[] = sections.map((group, i) => {
-    const share = Math.round((rest * (i + 1)) / sections.length) - Math.round((rest * i) / sections.length);
+    const share =
+      Math.round((rest * (i + 1)) / sections.length) - Math.round((rest * i) / sections.length);
     return {
       kind: "section",
       count: share,
@@ -405,13 +470,19 @@ export function planBatches(
       labels: group.map((u) => u.label),
     };
   });
-  plans.push({ kind: "linking", count: linking, material: wholeMaterial, labels: units.map((u) => u.label) });
+  plans.push({
+    kind: "linking",
+    count: linking,
+    material: wholeMaterial,
+    labels: units.map((u) => u.label),
+  });
   return plans.filter((p) => p.count > 0);
 }
 
 // ── Turning the model's answer into stored questions ─────────────────────────
 
-const SOURCE_TALK = /\b(the|this) (excerpt|lecture|slide|text|notes|passage|material)s?\b|\blisted\b/i;
+const SOURCE_TALK =
+  /\b(the|this) (excerpt|lecture|slide|text|notes|passage|material)s?\b|\blisted\b/i;
 
 /** A stem that leans on the file itself ("according to the lecture", "listed"). */
 export function talksAboutSource(question: Record<string, unknown>): boolean {
@@ -424,7 +495,10 @@ export function isNegativeStem(prompt: unknown): boolean {
 
 export function hasAllOrNone(question: Record<string, unknown>): boolean {
   const options = question.options as { text?: string }[] | undefined;
-  return Array.isArray(options) && options.some((o) => /\b(all|none) of the above\b/i.test(o?.text || ""));
+  return (
+    Array.isArray(options) &&
+    options.some((o) => /\b(all|none) of the above\b/i.test(o?.text || ""))
+  );
 }
 
 /**
@@ -437,7 +511,10 @@ export function buildExplanation(q: Record<string, unknown>): string {
   const wrong = q.wrong && typeof q.wrong === "object" ? (q.wrong as Record<string, unknown>) : {};
   const options = Array.isArray(q.options) ? (q.options as { id: string; text: string }[]) : [];
   const lines = options
-    .filter((o) => o.id !== q.correct_answer && typeof wrong[o.id] === "string" && String(wrong[o.id]).trim())
+    .filter(
+      (o) =>
+        o.id !== q.correct_answer && typeof wrong[o.id] === "string" && String(wrong[o.id]).trim(),
+    )
     .map((o) => `- ${o.text}: ${String(wrong[o.id]).trim()}`);
   return lines.length ? `${why}\n\nWhy not the others:\n${lines.join("\n")}` : why;
 }
@@ -552,16 +629,27 @@ export interface CheckResult {
 }
 
 /** Why the checker rejects a question, or null if it passes. */
-export function checkVerdict(question: Record<string, unknown>, r: CheckResult | undefined): string | null {
+export function checkVerdict(
+  question: Record<string, unknown>,
+  r: CheckResult | undefined,
+): string | null {
   if (!r) return "not checked";
   const key = String(question.correct_answer || "").toUpperCase();
-  const answer = String(r.answer || "").trim().toUpperCase().slice(0, 1);
+  const answer = String(r.answer || "")
+    .trim()
+    .toUpperCase()
+    .slice(0, 1);
   if (r.supported === false) return "not supported by the cited pages";
   if (answer && answer !== key) return `checker chose ${answer}, key is ${key}`;
   if (!answer) return "checker could not answer";
-  const second = String(r.second_answer || "").trim().toUpperCase().slice(0, 1);
-  if (second && second !== key && /[A-E]/.test(second)) return `two defensible answers (${key} and ${second})`;
-  if (isNegativeStem(question.prompt) && r.negative_fair === false) return "EXCEPT/NOT odd one out is not wrong in fact";
+  const second = String(r.second_answer || "")
+    .trim()
+    .toUpperCase()
+    .slice(0, 1);
+  if (second && second !== key && /[A-E]/.test(second))
+    return `two defensible answers (${key} and ${second})`;
+  if (isNegativeStem(question.prompt) && r.negative_fair === false)
+    return "EXCEPT/NOT odd one out is not wrong in fact";
   if (r.calculation && r.calculation.trim()) {
     const value = evaluateArithmetic(r.calculation);
     const options = (question.options as { id: string; text: string }[]) || [];
@@ -592,6 +680,7 @@ export interface WriteOptions {
   target: number;
   applied: boolean;
   exclude: string[];
+  tuning?: Tuning;
   call: ModelCall;
   writerThinking: Thinking;
   checkerThinking: Thinking;
@@ -635,26 +724,49 @@ export async function writeQuestions(o: WriteOptions): Promise<WriteReport> {
   let allNone = 0;
 
   const pagesFor = (q: Record<string, unknown>): string => {
-    const refs = Array.isArray(q.source_refs) ? (q.source_refs as { file?: string; page?: string }[]) : [];
+    const refs = Array.isArray(q.source_refs)
+      ? (q.source_refs as { file?: string; page?: string }[])
+      : [];
     const found = new Map<string, Unit>();
     for (const r of refs) {
-      const page = String(r.page || "").replace(/^\[|\]$/g, "").trim().toLowerCase();
+      const page = String(r.page || "")
+        .replace(/^\[|\]$/g, "")
+        .trim()
+        .toLowerCase();
       if (!page) continue;
       // A ref can name a range ("Slides 19-21") or several labels.
       const nums = page.match(/\d+/g) || [];
-      const kind = page.startsWith("slide") ? "slide" : page.startsWith("page") ? "page" : page.split(" ")[0];
-      const candidates = nums.length >= 2 && /[-–]/.test(page)
-        ? Array.from({ length: Math.min(12, Number(nums[1]) - Number(nums[0]) + 1) }, (_, k) => `${kind} ${Number(nums[0]) + k}`)
-        : nums.length ? nums.map((n) => `${kind} ${n}`) : [page];
+      const kind = page.startsWith("slide")
+        ? "slide"
+        : page.startsWith("page")
+          ? "page"
+          : page.split(" ")[0];
+      const candidates =
+        nums.length >= 2 && /[-–]/.test(page)
+          ? Array.from(
+              { length: Math.min(12, Number(nums[1]) - Number(nums[0]) + 1) },
+              (_, k) => `${kind} ${Number(nums[0]) + k}`,
+            )
+          : nums.length
+            ? nums.map((n) => `${kind} ${n}`)
+            : [page];
       for (const c of candidates) {
-        const u = unitByLabel.get(`${String(r.file || "").toLowerCase()}|${c}`) || unitByBareLabel.get(c);
+        const u =
+          unitByLabel.get(`${String(r.file || "").toLowerCase()}|${c}`) || unitByBareLabel.get(c);
         if (u) found.set(`${u.file}|${u.label}`, u);
       }
     }
     return [...found.values()].map(unitText).join("\n\n");
   };
 
-  const runBatch = async (plan: BatchPlan, name: string) => {
+  // Worst case must stay under the function's ~150s cut-off: main round
+  // 75s + 30s, then a top-up (started by 45s) of 60s + 30s.
+  const runBatch = async (
+    plan: BatchPlan,
+    name: string,
+    writeLimit = 75_000,
+    checkLimit = 30_000,
+  ) => {
     if (plan.count <= 0) return;
     const bt = Date.now();
     let result: Record<string, unknown>;
@@ -673,17 +785,21 @@ export async function writeQuestions(o: WriteOptions): Promise<WriteReport> {
           // than a second round.
           batch: { ...plan, count: plan.count + 1 },
           exclude,
+          tuning: o.tuning,
         }),
-        { model: "writer", thinking: o.writerThinking, maxTokens: 8192, timeoutMs: 90_000 },
+        { model: "writer", thinking: o.writerThinking, maxTokens: 8192, timeoutMs: writeLimit },
       );
     } catch (err) {
-      log(`v2 ${name} write FAILED after ${Date.now() - bt}ms: ${err instanceof Error ? err.message : err}`);
+      log(
+        `v2 ${name} write FAILED after ${Date.now() - bt}ms: ${err instanceof Error ? err.message : err}`,
+      );
       timings.push({ batch: name, writeMs: Date.now() - bt, checkMs: 0, kept: 0, dropped: 0 });
       return;
     }
     const writeMs = Date.now() - bt;
     for (const s of (result.skills as string[]) || []) if (typeof s === "string") skills.add(s);
-    for (const c of (result.concerns as string[]) || []) if (typeof c === "string" && c.trim()) concerns.push(c.trim());
+    for (const c of (result.concerns as string[]) || [])
+      if (typeof c === "string" && c.trim()) concerns.push(c.trim());
     const raw = (Array.isArray(result.questions) ? result.questions : []).filter(
       (q): q is Record<string, unknown> => !!q && typeof q === "object" && !Array.isArray(q),
     );
@@ -715,7 +831,7 @@ export async function writeQuestions(o: WriteOptions): Promise<WriteReport> {
           model: "checker",
           thinking: o.checkerThinking,
           maxTokens: 4096,
-          timeoutMs: 45_000,
+          timeoutMs: checkLimit,
         });
         const results = Array.isArray(checked.results) ? (checked.results as CheckResult[]) : [];
         verdicts = new Map(results.map((r) => [String(r.id), r]));
@@ -729,8 +845,7 @@ export async function writeQuestions(o: WriteOptions): Promise<WriteReport> {
     const added: Record<string, unknown>[] = [];
     let batchDropped = 0;
     candidates.forEach((q, i) => {
-      const reason =
-        o.type === "mcq" ? checkVerdict(q, verdicts.get(`q${i + 1}`)) : null;
+      const reason = o.type === "mcq" ? checkVerdict(q, verdicts.get(`q${i + 1}`)) : null;
       if (reason) {
         dropped.push({ reason, prompt: String(q.prompt) });
         batchDropped++;
@@ -773,7 +888,9 @@ export async function writeQuestions(o: WriteOptions): Promise<WriteReport> {
       added.push(clean);
     });
     timings.push({ batch: name, writeMs, checkMs, kept: added.length, dropped: batchDropped });
-    log(`v2 ${name}: wrote ${raw.length} in ${writeMs}ms, checked in ${checkMs}ms, kept ${added.length}`);
+    log(
+      `v2 ${name}: wrote ${raw.length} in ${writeMs}ms, checked in ${checkMs}ms, kept ${added.length}`,
+    );
     if (added.length) o.onBatch?.(added);
   };
 
@@ -785,7 +902,7 @@ export async function writeQuestions(o: WriteOptions): Promise<WriteReport> {
   const shortBy = o.target - kept.length;
   if (shortBy > 0 && Date.now() - t0 < (o.deadlineMs ?? 60_000)) {
     const whole = planBatches(units, shortBy, 1000)[0];
-    await runBatch({ ...whole, kind: "topup", count: shortBy }, "topup");
+    await runBatch({ ...whole, kind: "topup", count: shortBy }, "topup", 60_000, 30_000);
   }
 
   return {

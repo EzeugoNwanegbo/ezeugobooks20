@@ -47,6 +47,8 @@ interface StudyDocument {
 interface Body {
   action: Action;
   profile: Profile;
+  /** Questions v2: this student's own feedback (src/lib/question-tuning.ts). */
+  tuning?: import("./question-writer.ts").Tuning;
   mode?: "Simplified" | "Detailed" | "Storytelling";
   planTitle?: string;
   courseOutline?: string;
@@ -1344,13 +1346,17 @@ async function generateOneTypeV2(
     target,
     applied: difficulty === "hard",
     exclude: seedExclude,
+    tuning: body.tuning,
     call: deepSeekModelCall(deepSeekKey),
-    writerThinking: thinkingSetting("QUESTION_THINKING", "low"),
+    // Off until the off-vs-low comparison (scripts/question-lab.ts) is decided.
+    writerThinking: thinkingSetting("QUESTION_THINKING", "off"),
     checkerThinking: thinkingSetting("CHECKER_THINKING", "off"),
     accept: acceptQuestion(type),
     onBatch: (added) => onBatch?.(added.map(stamp)),
     log: (line) => console.log(`studybody: ${line}`),
-    deadlineMs: 60_000,
+    // The function is cut off at ~150s: a top-up (up to 60s + 30s) may only
+    // start while that still fits.
+    deadlineMs: 45_000,
   });
   const reasons = report.dropped.reduce<Record<string, number>>((acc, d) => {
     const key = d.reason.replace(/\(.*\)|[A-E], key is [A-E]/g, "").trim();

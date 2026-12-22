@@ -65,6 +65,26 @@ export async function chargeAiCreditsFor(user: string, action: string, cost: num
   return { status: "charged" as const, spendId: row.spend_id };
 }
 
+/**
+ * The one free follow-up question a practice set earns once the student has
+ * left feedback on it (questions v2). True means "do not charge this message".
+ * Any failure (no such set, already used, table not there yet) is false, so
+ * the message is simply charged as usual.
+ */
+export async function claimFreeFollowup(auth: string | null, sessionId: unknown): Promise<boolean> {
+  if (typeof sessionId !== "string" || !/^[0-9a-f-]{36}$/i.test(sessionId)) return false;
+  try {
+    const user = await verifiedUser(auth);
+    const { data, error } = await adminClient().rpc("claim_free_followup", {
+      p_user: user,
+      p_session: sessionId,
+    });
+    return !error && data === true;
+  } catch {
+    return false;
+  }
+}
+
 export async function refundAiCredits(auth: string, spendId: number | null) {
   if (spendId == null) return;
   try {

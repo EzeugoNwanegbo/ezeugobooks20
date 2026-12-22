@@ -4,6 +4,7 @@ import {
   UsageLimitError,
   chargeAiCredits,
   chargeAiCreditsFor,
+  claimFreeFollowup,
   refundAiCredits,
   userDocumentCount,
   verifiedUser,
@@ -67,6 +68,8 @@ type RouteDecision = "direct" | "library" | "web_search" | "web_curriculum";
 
 interface ChatBody {
   messages: { role: "user" | "assistant"; content: string }[];
+  /** A practice set id: this message is that set's free follow-up question. */
+  freeFollowupSession?: string;
   profile: Profile;
   mode: Mode;
   documents?: DocumentCtx[];
@@ -2352,8 +2355,15 @@ Deno.serve(async (req: Request) => {
     // request that was never going anywhere. One charge per message,
     // regardless of which route (small talk / web / library / direct) it
     // ends up taking below.
-    cookieCharge = await chargeCookies(authHeaderRaw, "chat", CHAT_COOKIE_COST);
-    if (cookieCharge.status === "refused") {
+    // A set's free follow-up (questions v2) is claimed once, atomically, and
+    // otherwise falls through to the usual charge.
+    const freeFollowup = body.freeFollowupSession
+      ? await claimFreeFollowup(authHeaderRaw, body.freeFollowupSession)
+      : false;
+    cookieCharge = freeFollowup
+      ? null
+      : await chargeCookies(authHeaderRaw, "chat", CHAT_COOKIE_COST);
+    if (cookieCharge?.status === "refused") {
       return new Response(
         JSON.stringify({
           error: "out_of_cookies",

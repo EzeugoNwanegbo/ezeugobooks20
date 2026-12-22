@@ -112,7 +112,7 @@ import { LoadingDots } from "@/components/loading-dots";
 // instead of allocating a fresh plugins list on each render.
 const REMARK_PLUGINS = [remarkGfm];
 
-type ChatSearch = { c?: string };
+type ChatSearch = { c?: string; ask?: string; free?: string };
 type MessageSource = "library" | "general" | "interlink" | "visuals";
 
 // The two ways a student can carry this conversation into another AI:
@@ -998,6 +998,15 @@ export function ChatPage() {
 
   const [messages, setMessages] = useState<DisplayMessage[]>([]);
   const [input, setInput] = useState("");
+  // Opened from a finished practice set: its question fills the box, and the
+  // set id rides on the next message only, which the server lets through free
+  // once (questions v2). Used once, then forgotten.
+  const freeFollowupRef = useRef<string | undefined>(search.free);
+  useEffect(() => {
+    if (search.ask) setInput(search.ask);
+    // Only on arrival: later edits to the box are the student's own.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [streaming, setStreaming] = useState(false);
   const [loadingConvo, setLoadingConvo] = useState(false);
   const [mode, setMode] = useState<ChatMode>(normalizeChatMode(profile.preferred_mode));
@@ -2426,6 +2435,11 @@ export function ChatPage() {
           documentsForRequest.length === 0 ? "none" : manuallySelected ? "selected" : "smart",
         forceWebSearch: webSearch,
         interlink: false,
+        freeFollowupSession: (() => {
+          const free = freeFollowupRef.current;
+          freeFollowupRef.current = undefined;
+          return free;
+        })(),
         signal: requestController.signal,
         onMeta: (m) => {
           metaModel = m.model;

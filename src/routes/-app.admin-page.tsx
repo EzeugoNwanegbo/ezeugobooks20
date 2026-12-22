@@ -5,6 +5,7 @@ import { ArrowLeft, BookMarked, Check, Cookie, Plus, Search, Trash2, X } from "l
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
 import { LoadingDots } from "@/components/loading-dots";
+import { AdminQuestionReports } from "@/components/AdminQuestionReports";
 import type { Database } from "@/integrations/supabase/types";
 import { adminFindStudents, findStudentsByPrefix, type AdminFoundStudent } from "@/lib/social";
 import {
@@ -512,6 +513,8 @@ export function AdminPage() {
                 </div>
               )}
             </section>
+
+            <AdminQuestionReports />
 
             {/* Cookies: without this the empty-state dialog's "call or WhatsApp
               us for more" promises something the product cannot deliver - see

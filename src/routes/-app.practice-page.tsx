@@ -42,6 +42,9 @@ import {
   type SessionRow,
   type TopicRow,
 } from "@/lib/studybody-data";
+import { loadTuning } from "@/lib/question-feedback";
+import { fieldOf } from "@/lib/question-tuning";
+import { SetFeedbackCard } from "@/components/SetFeedbackCard";
 import { getCached, setCached } from "@/lib/data-cache";
 import {
   recordGamificationEvent,
@@ -708,6 +711,7 @@ function ConfigView({ planId }: { planId: string }) {
         documents: studyDocs,
         difficultyHint: difficultyFromScore(Number(activeTopic.mastery_score || 0)),
         difficulty,
+        tuning: await loadTuning(user.id),
       });
       if (!generated.questions.length) {
         toast.message("No questions could be built from this material. Try another topic.");
@@ -2111,6 +2115,15 @@ function SessionView({
                     {/* Above the coach notes on purpose: on a challenge, "who
                         won" is the first thing the student is looking for. */}
                     {challengeResult && <ChallengeResultCard summary={challengeResult} />}
+                    {!challengeId && user ? (
+                      <SetFeedbackCard
+                        sessionId={sessionId}
+                        userId={user.id}
+                        score={scorePercentage}
+                        field={fieldOf(profile)}
+                        confusing={incorrectQuestions.map((q) => ({ id: q.id, prompt: q.prompt }))}
+                      />
+                    ) : null}
                     {!challengeId && <BattleSuggestion score={scorePercentage} />}
 
                     {review?.coaching ? (
@@ -2351,6 +2364,20 @@ function SessionView({
                         <p className="mt-1 text-sm text-muted-foreground">
                           {correctCount}/{totalQuestions} correct · {formatDuration(elapsedSec)}
                         </p>
+                        {!challengeId && user ? (
+                          <div className="mt-4">
+                            <SetFeedbackCard
+                              sessionId={sessionId}
+                              userId={user.id}
+                              score={scorePercentage}
+                              field={fieldOf(profile)}
+                              confusing={incorrectQuestions.map((q) => ({
+                                id: q.id,
+                                prompt: q.prompt,
+                              }))}
+                            />
+                          </div>
+                        ) : null}
                         {!challengeId && (
                           <div className="mt-4">
                             <BattleSuggestion score={scorePercentage} />

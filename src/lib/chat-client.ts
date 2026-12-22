@@ -125,6 +125,7 @@ export async function streamChat({
   forceWebSearch,
   interlink,
   singleHop,
+  freeFollowupSession,
   onDelta,
   onMeta,
   onSources,
@@ -144,6 +145,8 @@ export async function streamChat({
   /** Force the one-call document route on or off for this request. Unset means
    *  "whatever the console/localStorage override says", which is normally off. */
   singleHop?: boolean;
+  /** A practice set id: this message is that set's free follow-up (no cookie). */
+  freeFollowupSession?: string;
   onDelta: (chunk: string) => void;
   onMeta?: (meta: { model: string; source: string }) => void;
   onSources?: (sources: WebSource[]) => void;
@@ -223,6 +226,7 @@ export async function streamChat({
         // the one-pass answer for speed. localStorage.gd_single_hop = "0"
         // (or an explicit false) still brings back the two-hop path.
         singleHop: (singleHop ?? singleHopOverride() ?? true) === true ? true : undefined,
+        freeFollowupSession,
       }),
     });
   } catch (err) {

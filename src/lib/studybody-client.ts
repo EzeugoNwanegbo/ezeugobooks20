@@ -320,6 +320,7 @@ export async function generateStudyQuestions({
   excludePrompts,
   difficultyHint,
   difficulty,
+  tuning,
   onProgress,
 }: {
   profile: Profile;
@@ -334,6 +335,8 @@ export async function generateStudyQuestions({
   difficultyHint?: "easier" | "medium" | "harder";
   // Explicit student-chosen level; overrides the adaptive difficultyHint.
   difficulty?: "easy" | "medium" | "hard";
+  // Questions v2: this student's own feedback and scores (question-tuning.ts).
+  tuning?: import("@/lib/question-tuning").Tuning;
   // Optional: how many questions exist so far, out of how many were asked
   // for, fired once per completed AI batch. Always streams under the hood
   // now (see streamStudyBody) for the reliability win even if the caller
@@ -354,6 +357,7 @@ export async function generateStudyQuestions({
       excludePrompts,
       difficultyHint,
       difficulty,
+      tuning,
     },
     "questions",
     onProgress,
