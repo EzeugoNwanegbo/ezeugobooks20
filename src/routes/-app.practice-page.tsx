@@ -2269,7 +2269,7 @@ function SessionView({
                                 }
                                 className="mt-3 w-full rounded-xl border border-dashed border-pop/40 bg-pop/[0.05] px-3 py-3 text-sm font-semibold text-pop transition-colors hover:bg-pop/10"
                               >
-                                Think of your answer, then show it
+                                Tap to see answer
                               </button>
                             )
                           )}
