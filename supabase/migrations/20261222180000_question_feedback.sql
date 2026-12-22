@@ -1,5 +1,5 @@
 -- Questions v2: feedback after each practice set (branch questions-v2).
--- NOT YET APPLIED to the live project: the owner applies it when v2 goes live.
+-- Applied to the live project 2026-12-22 when questions v2 went live.
 --
 -- question_set_feedback: optional taps after a set (level, focus, what was off)
 --   plus the score, so the next set can be pitched for THIS student only.
