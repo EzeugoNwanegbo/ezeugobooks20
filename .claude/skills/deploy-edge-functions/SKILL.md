@@ -1,56 +1,57 @@
 ---
 name: deploy-edge-functions
-description: Deploy G&D's Supabase Edge Functions (chat, suggest-folder, studybody, last-minute, etc.) to the live Supabase project. Use when the user changes anything under supabase/functions/ and says "deploy the function", "push the edge function", "update the chat backend", or "deploy supabase functions".
+description: Deploy one or more of G&D's Supabase Edge Functions (chat, studybody, last-minute, clerking, embed and others) to the live project without shipping the website, or check why a function is failing live. Use when the user says "deploy the function", "push the edge function", "update the chat backend", or "deploy supabase functions".
 ---
 
 # Deploy Supabase Edge Functions
 
-The app's AI backend lives in `supabase/functions/` (Deno edge functions). These
-deploy independently of the web frontend — a frontend push to Hostinger does **not**
-update them (except `last-minute`, which `deploy.yml` deploys on push to main).
+Project ref: `ptditjhezxiwdeqqoezc`
 
-**Project ref:** `ptditjhezxiwdeqqoezc`
+A push to `main` already deploys every function through `deploy.yml`. Use this skill to ship a function on its own, or when that job was skipped or failed.
 
-## Prerequisites
+These functions serve the website and the phone apps, so a bad deploy breaks both at once.
 
-- Supabase CLI available: `npx supabase --version`.
-- Authenticated: `npx supabase login` (or `SUPABASE_ACCESS_TOKEN` set). If not
-  logged in, ask the user to run `! npx supabase login` in the session.
+## Steps
 
-## Deploy
+1. Find what changed: `git diff --name-only origin/main -- supabase/functions`. If `_shared/` changed, find every function that imports the changed file and deploy those too.
+2. Run the matching tests. They don't depend on each other, so run them together:
+   ```
+   node --test supabase/functions/clerking/contract.test.mjs
+   node scripts/test-clerking-edge.cjs
+   node --test supabase/functions/studybody/question-quality.test.mjs
+   node scripts/test-question-generation.cjs
+   ```
+3. Deploy each changed function:
+   ```
+   npx supabase functions deploy <name> --project-ref ptditjhezxiwdeqqoezc
+   ```
+   Functions are the folders in `supabase/functions/`, except `_shared`. Keep the `verify_jwt` values in `supabase/config.toml`: `embed-backfill` is off on purpose and checks its own token.
+4. If the CLI is not signed in, ask the user to run `npx supabase login` themselves.
 
-Deploy only the function(s) that changed. Current functions:
-`chat`, `connect-dots`, `delete-account`, `embed`, `extract-image` (legacy),
-`extract-pdf`, `last-minute`, `studybody`, `suggest-folder`. Example:
+## Check it works
+
+Send the browser's preflight request and expect a 2xx status:
 ```
-npx supabase functions deploy chat            --project-ref ptditjhezxiwdeqqoezc
-npx supabase functions deploy suggest-folder  --project-ref ptditjhezxiwdeqqoezc
-npx supabase functions deploy studybody       --project-ref ptditjhezxiwdeqqoezc
-npx supabase functions deploy last-minute     --project-ref ptditjhezxiwdeqqoezc
+curl -s -o /dev/null -w '%{http_code}\n' -X OPTIONS \
+  -H 'Origin: https://gd1.online' -H 'Access-Control-Request-Method: POST' \
+  https://ptditjhezxiwdeqqoezc.supabase.co/functions/v1/<name>
 ```
-List what actually exists first if unsure:
+A 404 means it is not deployed. A 2xx only proves that it is reachable, so also try the feature in the app or read the function's logs, and say which you did.
+
+## Secrets
+
+Functions read their keys from Supabase, not `.env`. To see which names the code expects:
 ```
-ls supabase/functions
+git grep -hoE 'env\.get\("[A-Z_0-9]+"\)' -- supabase/functions | sort -u
+npx supabase secrets list --project-ref ptditjhezxiwdeqqoezc
 ```
+Ask the user to set values themselves, in the Supabase dashboard or their own terminal, so that keys never appear in the chat.
 
-## Secrets (server-only — never commit these)
+## Leave alone unless asked
 
-Edge functions read secrets like `OPENAI_API_KEY` and `DEEPSEEK_API_KEY` from
-Supabase, not from `.env`. To set/update:
-```
-npx supabase secrets set OPENAI_API_KEY=sk-... DEEPSEEK_API_KEY=sk-... --project-ref ptditjhezxiwdeqqoezc
-```
-Never echo secret values back into the transcript or commit them.
+- `npx supabase db push`: it changes the live database.
+- `extract-image`: an older function that the push to `main` still deploys.
 
-## Verify
+## Report
 
-After deploy, confirm the function responds (or check the Supabase dashboard →
-Edge Functions → logs). Report which functions deployed and their status.
-
-## Notes
-
-- Database schema changes are separate: `npx supabase db push` applies migrations in
-  `supabase/migrations/`. Don't run it as part of a function deploy unless the user
-  asked to migrate.
-- The `extract-image` function is legacy (browser Tesseract.js OCR replaced it) —
-  don't deploy it unless explicitly requested.
+Which functions went live, how you checked each one, and what is still untested.
