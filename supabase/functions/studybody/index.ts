@@ -71,7 +71,9 @@ interface Body {
   difficultyHint?: "easier" | "medium" | "harder";
   // Explicit level chosen by the student in the test setup. When present it
   // overrides the adaptive difficultyHint.
-  difficulty?: "easy" | "medium" | "hard" | "recall" | "applied";
+  // "mixed" (questions v2): recall + applied + challenge in one ordered set.
+  // Older apps never send it, so they get exactly what they got before.
+  difficulty?: "easy" | "medium" | "hard" | "recall" | "applied" | "mixed";
   // Opt-in only. generate_questions and generate_flashcards accumulate their
   // whole result in memory today either way (a batch either lands in
   // `collected` or it doesn't) - `stream` only changes HOW that accumulation
@@ -1336,9 +1338,19 @@ async function generateOneTypeV2(
   seedExclude: string[],
   onBatch?: (added: Record<string, unknown>[]) => void,
 ): Promise<Record<string, unknown>[]> {
-  const difficulty: DifficultyLevel = questionDifficulty(body.difficulty, body.difficultyHint);
-  const stamp = (q: Record<string, unknown>) => ({ ...q, type, difficulty });
+  const mixed = body.difficulty === "mixed";
+  const difficulty: DifficultyLevel = mixed
+    ? "hard"
+    : questionDifficulty(body.difficulty, body.difficultyHint);
+  // Each question keeps the stored difficulty older screens understand:
+  // recall -> "medium", applied and challenge -> "hard". Its kind travels too.
+  const stamp = (q: Record<string, unknown>) => ({
+    ...q,
+    type,
+    difficulty: q.kind === "recall" ? "medium" : q.kind ? "hard" : difficulty,
+  });
   const report = await writeQuestions({
+    mixed: mixed && type === "mcq",
     profile: body.profile || {},
     documents: body.documents || [],
     topic: body.topic,

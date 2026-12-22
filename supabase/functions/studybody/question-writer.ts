@@ -267,7 +267,14 @@ const NUMBERED_OPTIONS = [
   "All four are correct",
 ];
 
-function levelGuide(l: Learner, applied: boolean): string {
+const CHALLENGE_GUIDE = `MODE: CHALLENGE. The hardest questions in the set, still fair.
+- Each question joins facts from 2 or 3 DIFFERENT slides or pages, with MORE THAN ONE reasoning step (for example: a finding points to a structure, and that structure decides the procedure).
+- Every fact needed is in the material. No trivia, no tricks, no extra-long text: the difficulty is in the reasoning, not the reading.
+- Cite every page the answer depends on; return "facts" (each with its page) and "link" (the reasoning steps, in one line).
+- If the material cannot support a good challenge question, return fewer.`;
+
+function levelGuide(l: Learner, applied: boolean, challenge = false): string {
+  if (challenge) return `${CHALLENGE_GUIDE}\n\n${levelGuide(l, true)}`;
   if (!applied) {
     return `MODE: RECALL. Ask for precise facts directly, with no story or invented situation. The difficulty comes from WHICH fact: the detail a student who skimmed would confuse (a neighbouring value, the other branch, the stated exception, the order of steps, near-identical terms).`;
   }
@@ -403,8 +410,12 @@ export function tuningLines(t: Tuning | undefined): string {
   return lines.length ? `THIS STUDENT'S FEEDBACK:\n- ${lines.join("\n- ")}\n` : "";
 }
 
+export type QKind = "recall" | "applied" | "challenge";
+
 export interface BatchPlan {
   kind: "section" | "linking" | "topup";
+  /** Mixed sets only: the kind of question this batch writes. */
+  qkind?: QKind;
   count: number;
   material: string;
   labels: string[];
@@ -421,6 +432,7 @@ export function writerPrompt(opts: {
   batch: BatchPlan;
   exclude: string[];
   tuning?: Tuning;
+  challenge?: boolean;
 }): string {
   const { batch } = opts;
   const task =
@@ -440,7 +452,7 @@ ${opts.map}
 ${task}
 Question type: ${opts.type === "mcq" ? "multiple choice, five options" : "written answer"}.
 
-${levelGuide(opts.learner, opts.applied)}
+${levelGuide(opts.learner, opts.applied, opts.challenge)}
 ${tuningLines(opts.tuning)}${opts.type === "mcq" ? WRITING_RULES : WRITING_RULES.split("EXAM FORMATS")[0]}
 Already asked (do NOT repeat or reword):
 ${
@@ -501,6 +513,107 @@ export function planBatches(
   return plans.filter((p) => p.count > 0);
 }
 
+// ── Mixed sets ───────────────────────────────────────────────────────────────
+
+/** Owner's mix (2026-12-22): per 10, 3 recall, 4 applied, 3 challenge; per 5, 2/2/1. */
+export function mixCounts(n: number): Record<QKind, number> {
+  const challenge = Math.floor(n * 0.3);
+  const recall = Math.round(n * 0.3);
+  return { recall, applied: Math.max(0, n - challenge - recall), challenge };
+}
+
+/** One batch per (section, kind), plus the whole-file batch for challenge questions. */
+export function planMixed(
+  units: Unit[],
+  mix: Record<QKind, number>,
+  batchSize = 5,
+  wholeFileBudget = 30_000,
+): BatchPlan[] {
+  const whole = units.map(unitText).join("\n\n");
+  const wholeMaterial = whole.length <= wholeFileBudget ? whole : keyPoints(units, wholeFileBudget);
+  const k = Math.max(1, Math.min(units.length, Math.ceil((mix.recall + mix.applied) / batchSize)));
+  const sections = sectionise(units, k);
+  const split = (total: number, i: number) =>
+    Math.round((total * (i + 1)) / sections.length) - Math.round((total * i) / sections.length);
+  const plans: BatchPlan[] = [];
+  sections.forEach((group, i) => {
+    const material = group.map(unitText).join("\n\n");
+    const labels = group.map((u) => u.label);
+    for (const qkind of ["recall", "applied"] as const) {
+      const count = split(mix[qkind], i);
+      if (count > 0) plans.push({ kind: "section", qkind, count, material, labels });
+    }
+  });
+  if (mix.challenge > 0)
+    plans.push({
+      kind: "linking",
+      qkind: "challenge",
+      count: mix.challenge,
+      material: wholeMaterial,
+      labels: units.map((u) => u.label),
+    });
+  return plans;
+}
+
+/** Where the challenge questions go, 1-based: for 10, at 4, 7 and 9 (owner's order). */
+export function challengeSlots(n: number, c: number): number[] {
+  if (c <= 0 || n < 3) return [];
+  const base =
+    c === 1
+      ? [0.7]
+      : c === 2
+        ? [0.5, 0.8]
+        : c === 3
+          ? [0.4, 0.7, 0.9]
+          : Array.from({ length: c }, (_, i) => 0.35 + (0.55 * i) / (c - 1));
+  const slots: number[] = [];
+  for (const b of base) {
+    let p = Math.min(n - 1, Math.max(3, Math.round(b * n)));
+    // Never two challenge questions together, never first two or last.
+    while (slots.includes(p) || slots.includes(p - 1) || slots.includes(p + 1)) p++;
+    if (p <= n - 1) slots.push(p);
+  }
+  return slots;
+}
+
+/**
+ * The set's order: two recall first, challenge at its slots (never adjacent),
+ * applied last; the rest of the recall spread through the middle. Works with
+ * whatever arrived, so a short challenge count still gives a sensible order.
+ */
+export function arrangeMixed<T extends { kind?: unknown }>(qs: T[]): T[] {
+  const of = (k: QKind) => qs.filter((q) => q.kind === k);
+  const recall = of("recall");
+  const applied = of("applied");
+  const challenge = of("challenge");
+  const other = qs.filter((q) => !["recall", "applied", "challenge"].includes(String(q.kind)));
+  const n = qs.length;
+  const slots = challengeSlots(n, challenge.length);
+  const out: (T | undefined)[] = Array(n).fill(undefined);
+  slots.forEach((p, i) => (out[p - 1] = challenge[i]));
+  const leftoverChallenge = challenge.slice(slots.length);
+  const free = out.map((q, i) => (q ? -1 : i)).filter((i) => i >= 0);
+  const first = recall.slice(0, 2);
+  const restRecall = recall.slice(2);
+  const fill: T[] = [...first];
+  // Remaining recall spread evenly through the applied questions; applied ends the set.
+  const middle = [...applied, ...other];
+  const step = restRecall.length
+    ? Math.max(1, Math.floor(middle.length / (restRecall.length + 1)))
+    : 0;
+  const mixedMiddle: T[] = [];
+  let r = 0;
+  middle.forEach((q, i) => {
+    if (r < restRecall.length && step && i > 0 && i % step === 0) mixedMiddle.push(restRecall[r++]);
+    mixedMiddle.push(q);
+  });
+  while (r < restRecall.length)
+    mixedMiddle.splice(Math.max(0, mixedMiddle.length - 1), 0, restRecall[r++]);
+  fill.push(...mixedMiddle, ...leftoverChallenge);
+  free.forEach((i, j) => (out[i] = fill[j]));
+  return out.filter((q): q is T => !!q);
+}
+
 // ── Turning the model's answer into stored questions ─────────────────────────
 
 const SOURCE_TALK =
@@ -542,6 +655,22 @@ export function bareStatementStem(prompt: unknown): boolean {
       p,
     )
   );
+}
+
+/** A challenge question must draw its facts from two or more different pages. */
+export function challengePagesProblem(question: Record<string, unknown>): string | null {
+  const pages = new Set<string>();
+  const add = (p: unknown) => {
+    if (typeof p === "string" && p.trim()) pages.add(p.trim().toLowerCase());
+  };
+  for (const f of Array.isArray(question.facts) ? (question.facts as { page?: unknown }[]) : [])
+    add(f?.page);
+  if (pages.size < 2)
+    for (const r of Array.isArray(question.source_refs)
+      ? (question.source_refs as { page?: unknown }[])
+      : [])
+      add(r?.page);
+  return pages.size < 2 ? "challenge: facts from only one page" : null;
 }
 
 /** Why an applied question's own account of its reasoning falls short, or null. */
@@ -612,12 +741,13 @@ const OPTION_FIELDS = `For each question return:
 - "second_answer": another option that could also be defended as correct, or "" if none
 - "own_matches": for questions where you gave your own answer first, the option that says the same thing as your own answer, or "" if none does; "" for the others
 - "facts_needed": how many separate facts from the pages the answer needs (1 if a single fact gives it)
+- "needs_all_cited": true if EVERY cited page holds a fact the answer needs; false if one or more could be dropped
 - "supported": true only if the pages contain the facts needed to reach your answer
 - "negative_fair": for EXCEPT/NOT/odd-one-out questions only, true if the odd one out is actually WRONG in fact (not merely absent from the pages) and the other four are true; null for other questions
 - "calculation": if the answer needs arithmetic, the expression that gives it, using only numbers and + - * / ( ) ^, e.g. "(120-80)/3"; otherwise ""
 - "problem": a few words if something is wrong with the question, else ""
 
-{"results":[{"id":"q1","answer":"C","second_answer":"","own_matches":"C","facts_needed":2,"supported":true,"negative_fair":null,"calculation":"","problem":""}]}`;
+{"results":[{"id":"q1","answer":"C","second_answer":"","own_matches":"C","facts_needed":2,"needs_all_cited":true,"supported":true,"negative_fair":null,"calculation":"","problem":""}]}`;
 
 const withOptions = (q: CheckItem) =>
   `${q.id}. ${q.prompt}\n${q.options.map((o) => `   ${o.id}. ${o.text}`).join("\n")}`;
@@ -741,6 +871,7 @@ export interface CheckResult {
   own_answer?: string;
   own_matches?: string;
   facts_needed?: number;
+  needs_all_cited?: boolean;
 }
 
 /** Failures one rewrite may fix; the rest are dropped straight away. */
@@ -750,7 +881,7 @@ export const REWRITEABLE = /^(vague without the options|one fact alone answers i
 export function checkVerdict(
   question: Record<string, unknown>,
   r: CheckResult | undefined,
-  ctx: { applied?: boolean; open?: boolean } = {},
+  ctx: { applied?: boolean; open?: boolean; challenge?: boolean } = {},
 ): string | null {
   if (!r) return "not checked";
   const key = String(question.correct_answer || "").toUpperCase();
@@ -787,6 +918,8 @@ export function checkVerdict(
   }
   if (ctx.applied && typeof r.facts_needed === "number" && r.facts_needed < 2)
     return "one fact alone answers it (recall, not applied)";
+  if (ctx.challenge && r.needs_all_cited === false)
+    return "challenge: does not need every cited page";
   return null;
 }
 
@@ -809,6 +942,8 @@ export interface WriteOptions {
   type: "mcq" | "essay";
   target: number;
   applied: boolean;
+  /** Mixed set (recall + applied + challenge, ordered). Overrides `applied` per batch. */
+  mixed?: boolean;
   exclude: string[];
   tuning?: Tuning;
   call: ModelCall;
@@ -923,17 +1058,23 @@ export async function writeQuestions(o: WriteOptions): Promise<WriteReport> {
     );
 
   // Checks that need no model call, so the checker only sees questions worth checking.
-  const cheapCheck = (raw: Record<string, unknown>[], against: Record<string, unknown>[]) => {
+  const cheapCheck = (
+    raw: Record<string, unknown>[],
+    against: Record<string, unknown>[],
+    applied: boolean,
+    challenge = false,
+  ) => {
     const passed: Record<string, unknown>[] = [];
     for (const q of raw) {
       q.explanation = buildExplanation(q);
       const reason =
         (!Array.isArray(q.source_refs) || q.source_refs.length === 0 ? "no source cited" : null) ??
         (talksAboutSource(q) ? 'mentions "the lecture/slide/listed"' : null) ??
-        (o.applied && o.type === "mcq" && bareStatementStem(q.prompt)
+        (applied && o.type === "mcq" && bareStatementStem(q.prompt)
           ? 'applied: bare "Regarding X:" stem'
           : null) ??
-        (o.applied && o.type === "mcq" ? factsProblem(q) : null) ??
+        (applied && o.type === "mcq" ? factsProblem(q) : null) ??
+        (challenge ? challengePagesProblem(q) : null) ??
         o.accept(q, [...against, ...passed]);
       if (reason) drop(q, reason, "cheap");
       else passed.push(q);
@@ -942,7 +1083,13 @@ export async function writeQuestions(o: WriteOptions): Promise<WriteReport> {
   };
 
   // The blind check, MCQs only. Returns one verdict (null = keep) per question.
-  const blindCheck = async (qs: Record<string, unknown>[], fallback: string, limit: number) => {
+  const blindCheck = async (
+    qs: Record<string, unknown>[],
+    fallback: string,
+    limit: number,
+    applied: boolean,
+    challenge = false,
+  ) => {
     const items: CheckItem[] = qs.map((q, i) => ({
       id: `q${i + 1}`,
       prompt: String(q.prompt),
@@ -999,7 +1146,7 @@ export async function writeQuestions(o: WriteOptions): Promise<WriteReport> {
       log(`v2 check FAILED: ${err instanceof Error ? err.message : err}`);
     }
     const verdicts = items.map((item, i) =>
-      checkVerdict(qs[i], results.get(item.id), { applied: o.applied, open: item.open }),
+      checkVerdict(qs[i], results.get(item.id), { applied, open: item.open, challenge }),
     );
     return { verdicts, openMs, optionsMs };
   };
@@ -1028,6 +1175,9 @@ ${MCQ_SHAPE}`;
     checkLimit = 30_000,
   ) => {
     if (plan.count <= 0) return;
+    const applied = plan.qkind ? plan.qkind !== "recall" : o.applied;
+    const challenge = plan.qkind === "challenge";
+    const qkind: QKind = plan.qkind ?? (o.applied ? "applied" : "recall");
     const bt = Date.now();
     let result: Record<string, unknown>;
     try {
@@ -1035,7 +1185,8 @@ ${MCQ_SHAPE}`;
         writerPrompt({
           profile: o.profile,
           learner,
-          applied: o.applied,
+          applied,
+          challenge,
           type: o.type,
           topic: o.topic,
           objectives,
@@ -1071,12 +1222,12 @@ ${MCQ_SHAPE}`;
     const raw = questionsOf(result);
     const before = dropped.length;
 
-    let passed = cheapCheck(raw, accepted);
+    let passed = cheapCheck(raw, accepted, applied, challenge);
     let openMs = 0;
     let optionsMs = 0;
     let rewriteMs = 0;
     if (o.type === "mcq" && passed.length) {
-      const first = await blindCheck(passed, plan.material, checkLimit);
+      const first = await blindCheck(passed, plan.material, checkLimit, applied, challenge);
       openMs += first.openMs;
       optionsMs += first.optionsMs;
       const keep: Record<string, unknown>[] = [];
@@ -1093,9 +1244,11 @@ ${MCQ_SHAPE}`;
           const again = cheapCheck(
             questionsOf(await writeCall(rewritePrompt(retry), Math.round(writeLimit * 0.6))),
             [...accepted, ...keep],
+            applied,
+            challenge,
           );
           const second = again.length
-            ? await blindCheck(again, plan.material, checkLimit)
+            ? await blindCheck(again, plan.material, checkLimit, applied, challenge)
             : { verdicts: [], openMs: 0, optionsMs: 0 };
           openMs += second.openMs;
           optionsMs += second.optionsMs;
@@ -1122,6 +1275,10 @@ ${MCQ_SHAPE}`;
     const added: Record<string, unknown>[] = [];
     for (const q of passed) {
       if (kept.length >= o.target) break;
+      if (quota && (quota[qkind] ?? 0) <= 0) {
+        drop(q, `spare ${qkind} question not needed`, "limits");
+        continue;
+      }
       if (o.accept(q, accepted)) {
         // A sibling batch landed the same question while this one was checked.
         drop(q, "repeat of another batch", "limits");
@@ -1151,7 +1308,9 @@ ${MCQ_SHAPE}`;
         ...(o.type === "essay" ? { rubric: Array.isArray(q.rubric) ? q.rubric : [] } : {}),
         ...(typeof q.objective === "string" ? { objective: q.objective } : {}),
         ...(typeof q.form === "string" ? { form: q.form } : {}),
+        kind: qkind,
       };
+      if (quota) quota[qkind] = (quota[qkind] ?? 0) - 1;
       accepted.push(clean);
       kept.push(clean);
       trace.push({ prompt: String(q.prompt), facts: q.facts ?? null, link: q.link ?? null });
@@ -1175,15 +1334,42 @@ ${MCQ_SHAPE}`;
     if (added.length) o.onBatch?.(added);
   };
 
-  const plans = planBatches(units, o.target);
-  await Promise.all(plans.map((p, i) => runBatch(p, `${p.kind} ${i + 1}/${plans.length}`)));
+  const mix = o.mixed && o.type === "mcq" ? mixCounts(o.target) : null;
+  // How many of each kind are still wanted (mixed sets only).
+  const quota: Record<QKind, number> | null = mix ? { ...mix } : null;
+  const plans = mix ? planMixed(units, mix) : planBatches(units, o.target);
+  await Promise.all(
+    plans.map((p, i) => runBatch(p, `${p.qkind ?? p.kind} ${i + 1}/${plans.length}`)),
+  );
 
   // One top-up round from the whole file if checks left us short and there is
-  // time. After that the student gets fewer, good questions.
+  // time. After that the student gets fewer, good questions. In a mixed set a
+  // missing challenge question is replaced by an applied one (owner's rule).
   const shortBy = o.target - kept.length;
   if (shortBy > 0 && Date.now() - t0 < (o.deadlineMs ?? 60_000)) {
     const whole = planBatches(units, shortBy, 1000)[0];
-    await runBatch({ ...whole, kind: "topup", count: shortBy }, "topup", 60_000, 30_000);
+    if (quota) {
+      quota.applied += quota.challenge;
+      quota.challenge = 0;
+      await Promise.all(
+        (["recall", "applied"] as const)
+          .filter((k) => quota[k] > 0)
+          .map((k) =>
+            runBatch(
+              { ...whole, kind: "topup", qkind: k, count: quota[k] },
+              `topup ${k}`,
+              60_000,
+              30_000,
+            ),
+          ),
+      );
+    } else {
+      await runBatch({ ...whole, kind: "topup", count: shortBy }, "topup", 60_000, 30_000);
+    }
+  }
+  if (mix) {
+    const ordered = arrangeMixed(kept);
+    kept.splice(0, kept.length, ...ordered);
   }
 
   return {

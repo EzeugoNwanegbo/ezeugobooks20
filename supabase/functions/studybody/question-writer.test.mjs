@@ -21,6 +21,11 @@ import {
   openCheckPrompt,
   checkerPrompt,
   combinedCheckPrompt,
+  mixCounts,
+  planMixed,
+  challengeSlots,
+  arrangeMixed,
+  challengePagesProblem,
 } from "./question-writer.ts";
 import { sameQuestion } from "./question-quality.ts";
 
@@ -480,4 +485,147 @@ test("end to end with a fake model: hidden-options check, one rewrite, caps", as
   }
   assert.equal(report.trace.length, report.questions.length);
   assert.ok(report.timings.every((t) => t.checkMs === t.openMs + t.optionsMs));
+});
+
+test("mixed counts: 3/4/3 per 10, 2/2/1 per 5, scaled otherwise", () => {
+  assert.deepEqual(mixCounts(10), { recall: 3, applied: 4, challenge: 3 });
+  assert.deepEqual(mixCounts(5), { recall: 2, applied: 2, challenge: 1 });
+  assert.deepEqual(mixCounts(20), { recall: 6, applied: 8, challenge: 6 });
+  for (let n = 1; n <= 40; n++) {
+    const m = mixCounts(n);
+    assert.equal(m.recall + m.applied + m.challenge, n);
+  }
+});
+
+test("mixed batches: challenge comes from the whole-file batch; counts add up", () => {
+  const units = splitUnits([deck]);
+  const plans = planMixed(units, mixCounts(10));
+  const sum = (k) => plans.filter((p) => p.qkind === k).reduce((s, p) => s + p.count, 0);
+  assert.deepEqual([sum("recall"), sum("applied"), sum("challenge")], [3, 4, 3]);
+  const ch = plans.filter((p) => p.qkind === "challenge");
+  assert.equal(ch.length, 1);
+  assert.equal(ch[0].kind, "linking");
+  assert.equal(ch[0].labels.length, units.length);
+});
+
+test("challenge slots: 4, 7, 9 for ten; never adjacent, never first two or last", () => {
+  assert.deepEqual(challengeSlots(10, 3), [4, 7, 9]);
+  assert.deepEqual(challengeSlots(5, 1), [4]);
+  for (let n = 3; n <= 30; n++) {
+    const c = mixCounts(n).challenge;
+    const slots = challengeSlots(n, c);
+    for (const p of slots) assert.ok(p >= 3 && p <= n - 1, `n=${n} slot ${p}`);
+    for (let i = 1; i < slots.length; i++)
+      assert.ok(slots[i] - slots[i - 1] >= 2, `n=${n} ${slots}`);
+  }
+});
+
+test("mixed order for ten: 2 recall first, challenge at 4/7/9, applied last", () => {
+  const qs = [
+    ...Array.from({ length: 3 }, (_, i) => ({ kind: "challenge", id: `c${i}` })),
+    ...Array.from({ length: 4 }, (_, i) => ({ kind: "applied", id: `a${i}` })),
+    ...Array.from({ length: 3 }, (_, i) => ({ kind: "recall", id: `r${i}` })),
+  ];
+  const order = arrangeMixed(qs).map((q) => q.kind);
+  assert.equal(order.length, 10);
+  assert.deepEqual(order.slice(0, 2), ["recall", "recall"]);
+  assert.deepEqual([order[3], order[6], order[8]], ["challenge", "challenge", "challenge"]);
+  assert.equal(order[9], "applied");
+  assert.equal(order.filter((k) => k === "recall").length, 3);
+  // Short on challenge: still a full, sensible order.
+  const short = arrangeMixed(qs.filter((q) => q.id !== "c2")).map((q) => q.kind);
+  assert.equal(short.length, 9);
+  for (let i = 1; i < short.length; i++)
+    assert.ok(!(short[i] === "challenge" && short[i - 1] === "challenge"));
+});
+
+test("challenge questions need facts from two pages", () => {
+  assert.match(
+    challengePagesProblem({
+      facts: [{ page: "Slide 26" }, { page: "Slide 26" }],
+      source_refs: [{ page: "Slide 26" }],
+    }),
+    /one page/,
+  );
+  assert.equal(
+    challengePagesProblem({ facts: [{ page: "Slide 26" }, { page: "Slide 27" }] }),
+    null,
+  );
+});
+
+test("mixed end to end with a fake model: kinds, quotas and order", async () => {
+  const opts = (tag) =>
+    ["Alpha one", "Bravo two", "Charlie three", "Delta four", "Echo five"].map((t, i) => ({
+      id: "ABCDE"[i],
+      text: `${t} ${tag}`,
+    }));
+  let n = 0;
+  const call = async (system, user, o) => {
+    if (o.model === "checker") {
+      const ids = [...user.matchAll(/^(q\d+)\./gm)].map((m) => m[1]);
+      if (/options hidden/.test(user))
+        return { results: ids.map((id) => ({ id, own_answer: "x", facts_needed: 2 })) };
+      return {
+        results: ids.map((id) => ({
+          id,
+          answer: "B",
+          own_matches: "B",
+          supported: true,
+          facts_needed: 2,
+          needs_all_cited: true,
+        })),
+      };
+    }
+    const kind = /MODE: CHALLENGE/.test(user)
+      ? "challenge"
+      : /MODE: APPLIED/.test(user)
+        ? "applied"
+        : "recall";
+    const count = Number((user.match(/write (\d+) question/) || [])[1] || 2);
+    return {
+      questions: Array.from({ length: count }, () => {
+        n++;
+        return {
+          prompt: `${kind} item ${n}: which structure ${"abcdefghijklmnop"[n % 16]} would a student choose here number ${n}?`,
+          correct_answer: "B",
+          options: opts(n),
+          why: "Because.",
+          wrong: { A: "No.", C: "No.", D: "No.", E: "No." },
+          facts: [
+            { fact: `f${n}a`, page: "Slide 26" },
+            { fact: `f${n}b`, page: "Slide 27" },
+          ],
+          link: "joins",
+          source_refs: [
+            { file: "Incisions.pptx", page: "Slide 26" },
+            { file: "Incisions.pptx", page: "Slide 27" },
+          ],
+        };
+      }),
+    };
+  };
+  const report = await writeQuestions({
+    profile: { course: "MBBS", year: "Year 2" },
+    documents: [deck],
+    type: "mcq",
+    target: 10,
+    applied: false,
+    mixed: true,
+    exclude: [],
+    call,
+    writerThinking: "off",
+    checkerThinking: "off",
+    accept: (q, accepted) => (accepted.some((a) => a.prompt === q.prompt) ? "repeat" : null),
+    deadlineMs: 60_000,
+  });
+  const kinds = report.questions.map((q) => q.kind);
+  assert.equal(kinds.length, 10);
+  assert.deepEqual(
+    ["recall", "applied", "challenge"].map((k) => kinds.filter((x) => x === k).length),
+    [3, 4, 3],
+  );
+  assert.deepEqual(
+    [kinds[0], kinds[1], kinds[3], kinds[6], kinds[8], kinds[9]],
+    ["recall", "recall", "challenge", "challenge", "challenge", "applied"],
+  );
 });
