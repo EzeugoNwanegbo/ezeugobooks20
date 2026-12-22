@@ -13,6 +13,7 @@ import {
   sameQuestion,
   validMcq,
 } from "./question-quality.ts";
+import { writeQuestions, type ModelCall, type Thinking } from "./question-writer.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -26,6 +27,10 @@ interface Profile {
   name?: string;
   university?: string;
   year?: string;
+  course?: string | null;
+  discipline?: string | null;
+  study_track?: string | null;
+  curriculum?: string | null;
   exam_format?: string;
   preferred_mode?: string;
   weak_areas?: string[];
@@ -565,8 +570,12 @@ type DeepSeekCallOptions = {
   model?: string;
   maxTokens?: number;
   timeoutMs?: number;
-  /** false turns DeepSeek's thinking mode off. Omitted = provider default (on). */
-  thinking?: boolean;
+  /**
+   * false turns DeepSeek's thinking mode off; "low" keeps it on at low effort
+   * (and adds room for it, since thinking counts against max_tokens).
+   * Omitted = provider default (on, high).
+   */
+  thinking?: boolean | "low";
 };
 
 async function callDeepSeekJson(
@@ -586,9 +595,12 @@ async function callDeepSeekJson(
       body: JSON.stringify({
         model: options.model || Deno.env.get("DEEPSEEK_MODEL") || "deepseek-v4-pro",
         temperature: 0.2,
-        max_tokens: options.maxTokens ?? 8192,
+        max_tokens: (options.maxTokens ?? 8192) + (options.thinking === "low" ? 6000 : 0),
         response_format: { type: "json_object" },
         ...(options.thinking === false ? { thinking: { type: "disabled" } } : {}),
+        ...(options.thinking === "low"
+          ? { thinking: { type: "enabled" }, reasoning_effort: "low" }
+          : {}),
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
@@ -1065,6 +1077,9 @@ async function generateOneType(
   onBatch?: (added: Record<string, unknown>[]) => void,
 ): Promise<Record<string, unknown>[]> {
   if (target <= 0) return [];
+  if (questionWriter() === "v2") {
+    return generateOneTypeV2(body, deepSeekKey, type, target, seedExclude, onBatch);
+  }
   // TEN, not twenty. Each round's wall-clock is dominated by how much the model
   // has to WRITE, so halving the batch halves the longest single call - and the
   // rounds run concurrently, so more of them costs no extra time when the
@@ -1272,6 +1287,82 @@ async function generateOneType(
 
   // Batch frames carry progress; both clients use the final canonical list.
   return type === "mcq" ? balanceMcqs(collected) : collected;
+}
+
+// ── Question writer v2 (see question-writer.ts) ─────────────────────────────
+//
+// QUESTION_WRITER=v1 brings back the writer above without a deploy.
+// QUESTION_THINKING / CHECKER_THINKING choose "off" or "low" for each call.
+function questionWriter(): "v1" | "v2" {
+  return (Deno.env.get("QUESTION_WRITER") || "v2").toLowerCase() === "v1" ? "v1" : "v2";
+}
+function thinkingSetting(name: string, fallback: Thinking): Thinking {
+  const v = (Deno.env.get(name) || fallback).toLowerCase();
+  return v === "low" ? "low" : "off";
+}
+
+export function deepSeekModelCall(deepSeekKey: string): ModelCall {
+  return (system, user, opts) =>
+    callDeepSeekJson(deepSeekKey, system, user, {
+      // The writer uses Pro for quality; the checker only has to answer a
+      // question from given pages, which Flash does well and fast.
+      model:
+        opts.model === "checker"
+          ? Deno.env.get("DEEPSEEK_FAST_MODEL") || "deepseek-flash"
+          : Deno.env.get("DEEPSEEK_MODEL") || "deepseek-v4-pro",
+      thinking: opts.thinking === "low" ? "low" : false,
+      maxTokens: opts.maxTokens,
+      timeoutMs: opts.timeoutMs,
+    });
+}
+
+export function acceptQuestion(type: "mcq" | "essay") {
+  return (q: Record<string, unknown>, accepted: Record<string, unknown>[]): string | null => {
+    if (typeof q.prompt !== "string" || !q.prompt.trim()) return "no question text";
+    if (type === "mcq" && !validMcq(q)) return "malformed or uneven options";
+    if (type === "mcq" && leaksAnswer(q)) return "stem gives the answer away";
+    if (accepted.some((earlier) => sameQuestion(earlier, q))) return "repeat";
+    return null;
+  };
+}
+
+async function generateOneTypeV2(
+  body: Body,
+  deepSeekKey: string,
+  type: "mcq" | "essay",
+  target: number,
+  seedExclude: string[],
+  onBatch?: (added: Record<string, unknown>[]) => void,
+): Promise<Record<string, unknown>[]> {
+  const difficulty: DifficultyLevel = questionDifficulty(body.difficulty, body.difficultyHint);
+  const stamp = (q: Record<string, unknown>) => ({ ...q, type, difficulty });
+  const report = await writeQuestions({
+    profile: body.profile || {},
+    documents: body.documents || [],
+    topic: body.topic,
+    type,
+    target,
+    applied: difficulty === "hard",
+    exclude: seedExclude,
+    call: deepSeekModelCall(deepSeekKey),
+    writerThinking: thinkingSetting("QUESTION_THINKING", "low"),
+    checkerThinking: thinkingSetting("CHECKER_THINKING", "off"),
+    accept: acceptQuestion(type),
+    onBatch: (added) => onBatch?.(added.map(stamp)),
+    log: (line) => console.log(`studybody: ${line}`),
+    deadlineMs: 60_000,
+  });
+  const reasons = report.dropped.reduce<Record<string, number>>((acc, d) => {
+    const key = d.reason.replace(/\(.*\)|[A-E], key is [A-E]/g, "").trim();
+    acc[key] = (acc[key] || 0) + 1;
+    return acc;
+  }, {});
+  console.log(
+    `studybody: v2 ${type} ${report.questions.length}/${target} in ${report.totalMs}ms; dropped ${report.dropped.length} ${JSON.stringify(reasons)}`,
+  );
+  for (const c of report.concerns) console.warn(`studybody: material concern: ${c}`);
+  const stamped = report.questions.map(stamp);
+  return type === "mcq" ? balanceMcqs(stamped) : stamped;
 }
 
 async function generateQuestions(
@@ -1549,6 +1640,32 @@ const GENERATE_PLAN_COOKIE_COST = 2;
 function questionsCookieCost(count: number): number {
   return Math.max(1, Math.ceil(count / 10));
 }
+/**
+ * Charge for what was delivered, not what was asked for (owner, 2026-12-22):
+ * the writer now returns fewer questions rather than weak ones, so a student
+ * who asked for 20 and got 14 pays for 14. The charge was taken up front at the
+ * requested size (so an empty balance is refused before any AI work); when
+ * fewer arrive it is refunded and the smaller amount charged instead. Nothing
+ * delivered means nothing charged.
+ */
+async function settleQuestionCharge(
+  authHeaderRaw: string | null,
+  charge: CookieCharge,
+  requested: number,
+  delivered: number,
+): Promise<void> {
+  if (charge.status !== "charged" || !authHeaderRaw) return;
+  const paid = questionsCookieCost(requested);
+  const owed = delivered > 0 ? questionsCookieCost(delivered) : 0;
+  if (owed >= paid) return;
+  try {
+    await refundCookies(authHeaderRaw, charge.spendId);
+    if (owed > 0) await chargeCookies(authHeaderRaw, "generate_questions", owed);
+  } catch (err) {
+    console.error("studybody: could not settle the question charge", err);
+  }
+}
+
 function flashcardsCookieCost(count: number): number {
   return Math.max(1, Math.ceil(count / 20));
 }
@@ -1648,7 +1765,14 @@ Deno.serve(async (req: Request) => {
         return generationStreamResponse(
           async (onBatch) => {
             try {
-              return await generateQuestions(body, deepSeekKey, openAiKey, onBatch);
+              const result = await generateQuestions(body, deepSeekKey, openAiKey, onBatch);
+              await settleQuestionCharge(
+                authHeaderRaw,
+                charged,
+                requestedQuestionCount(body),
+                result.questions.length,
+              );
+              return result;
             } catch (err) {
               // Charge first, refund on failure. Wrapped here rather than
               // inside generationStreamResponse itself: the streaming
@@ -1665,7 +1789,14 @@ Deno.serve(async (req: Request) => {
           (result) => ({ questions: result.questions }),
         );
       }
-      return jsonResponse(await generateQuestions(body, deepSeekKey, openAiKey));
+      const generated = await generateQuestions(body, deepSeekKey, openAiKey);
+      await settleQuestionCharge(
+        authHeaderRaw,
+        cookieCharge,
+        requestedQuestionCount(body),
+        generated.questions.length,
+      );
+      return jsonResponse(generated);
     }
 
     if (body.action === "generate_flashcards") {

@@ -120,6 +120,27 @@ export function leaksAnswer(question: Record<string, unknown>): boolean {
   return giveaways.size >= 2;
 }
 
+const FIXED_OPTION =
+  /\b(all|none) of the above\b|\bassertion\b|\breason\b|^\s*(only\s+)?[1-4](\s*(,|and)\s*[1-4])*\s*(are|is)\s+correct|^\s*all four\b/i;
+
+/** How many option texts two questions share, ignoring fixed exam wording. */
+function sharedOptions(a: Record<string, unknown>, b: Record<string, unknown>): number {
+  const texts = (q: Record<string, unknown>) =>
+    new Set(
+      (Array.isArray(q.options) ? (q.options as Option[]) : [])
+        .map((o) => (typeof o?.text === "string" ? o.text : ""))
+        .filter((t) => t && !FIXED_OPTION.test(t))
+        .map((t) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim())
+        // Single letters or numbers ("2", "x") are shared by unrelated items.
+        .filter((t) => t.length >= 4),
+    );
+  const x = texts(a),
+    y = texts(b);
+  let shared = 0;
+  for (const t of x) if (y.has(t)) shared++;
+  return shared;
+}
+
 function overlap(a: string[], b: string[]): number {
   const x = new Set(a),
     y = new Set(b);
@@ -150,6 +171,10 @@ function answerText(question: Record<string, unknown>): string {
 export function sameQuestion(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
   const similarity = overlap(contentWords(a.prompt), contentWords(b.prompt));
   if (similarity >= 0.65) return true;
+  // Short statement stems ("Regarding the arcuate line:") have too few words
+  // for the overlap above, so two of them slipped through on 2026-12-22 with
+  // three identical options. Sharing three or more option texts is a repeat.
+  if (sharedOptions(a, b) >= 3) return true;
   const answer = answerText(a);
   return similarity >= 0.5 && answer !== "" && answer === answerText(b);
 }
