@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { noteUsage, recordAiCall, withUsageScope } from "./ai-usage.ts";
 
 export class UsageLimitError extends Error {
   constructor(
@@ -23,6 +24,7 @@ export async function verifiedUser(auth: string | null): Promise<string> {
   const { data, error } = await adminClient().auth.getUser(token);
   if (error || !data.user)
     throw new UsageLimitError("Your session has expired. Please sign in again.", 401);
+  noteUsage({ user: data.user.id });
   return data.user.id;
 }
 
@@ -44,6 +46,7 @@ export async function chargeAiCredits(auth: string | null, action: string, cost:
 export async function chargeAiCreditsFor(user: string, action: string, cost: number) {
   if (!Number.isSafeInteger(cost) || cost < 1)
     throw new UsageLimitError("Invalid AI credit charge.", 400);
+  noteUsage({ user, action });
   const { data, error } = await adminClient().rpc("spend_cookies_for", {
     p_user: user,
     p_action: action,
@@ -175,7 +178,8 @@ export async function fetchAiWithLimits(
     }
   } else if (Array.isArray(body.contents)) {
     // Gemini generateContent (web search grounding).
-    inputChars = JSON.stringify(body.systemInstruction ?? "").length + JSON.stringify(body.contents).length;
+    inputChars =
+      JSON.stringify(body.systemInstruction ?? "").length + JSON.stringify(body.contents).length;
     const cap = positiveSetting("AI_MAX_OUTPUT_TOKENS", outputCap);
     body.generationConfig = body.generationConfig ?? {};
     const supplied = body.generationConfig.maxOutputTokens;
@@ -191,8 +195,11 @@ export async function fetchAiWithLimits(
       413,
     );
   const outputTokens =
-    body.max_output_tokens ?? body.max_completion_tokens ?? body.max_tokens ??
-    body.generationConfig?.maxOutputTokens ?? 0;
+    body.max_output_tokens ??
+    body.max_completion_tokens ??
+    body.max_tokens ??
+    body.generationConfig?.maxOutputTokens ??
+    0;
   const { data, error } = await adminClient().rpc("reserve_ai_provider_budget", {
     p_output_tokens: outputTokens,
     p_input_chars: inputChars,
@@ -212,7 +219,8 @@ export async function fetchAiWithLimits(
       "G&D has reached its daily AI budget. Please come back after the daily reset.",
       429,
     );
-  return fetch(input, { ...init, body: JSON.stringify(body) });
+  const resp = await fetch(input, { ...init, body: JSON.stringify(body) });
+  return recordAiCall(input, body, resp, inputChars);
 }
 
 /** Authenticate auxiliary paid endpoints and charge once before their work. */
@@ -221,7 +229,7 @@ export function withAiCredits(
   action: string,
   cost: number,
 ) {
-  return async (req: Request): Promise<Response> => {
+  return withUsageScope(action, async (req: Request): Promise<Response> => {
     if (req.method === "OPTIONS") return handler(req);
     const headers = { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" };
     if (req.method !== "POST")
@@ -255,5 +263,5 @@ export function withAiCredits(
         { status: error instanceof UsageLimitError ? error.status : 500, headers },
       );
     }
-  };
+  });
 }

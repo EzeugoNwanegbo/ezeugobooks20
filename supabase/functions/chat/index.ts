@@ -9,6 +9,7 @@ import {
   userDocumentCount,
   verifiedUser,
 } from "../_shared/usage-limits.ts";
+import { withUsageScope } from "../_shared/ai-usage.ts";
 // G&D - chat edge function
 //
 // Provider boundary:
@@ -1183,7 +1184,12 @@ function answerTarget(openAiKey: string, openAiModel: string) {
       deepseek: true,
     };
   }
-  return { url: "https://api.openai.com/v1/chat/completions", key: openAiKey, model: openAiModel, deepseek: false };
+  return {
+    url: "https://api.openai.com/v1/chat/completions",
+    key: openAiKey,
+    model: openAiModel,
+    deepseek: false,
+  };
 }
 
 /**
@@ -1415,7 +1421,7 @@ async function callGeminiWebSearch(
   const json = await resp.json();
   const cand = json.candidates?.[0];
   const text = (cand?.content?.parts ?? [])
-    .map((p: { text?: string; thought?: boolean }) => (p.thought ? "" : p.text ?? ""))
+    .map((p: { text?: string; thought?: boolean }) => (p.thought ? "" : (p.text ?? "")))
     .join("");
   const annotations: WebAnnotation[] = (cand?.groundingMetadata?.groundingChunks ?? [])
     .map((c: { web?: { uri?: string; title?: string } }) => c.web)
@@ -1638,7 +1644,7 @@ function visualStreamResponse(
   run: () => Promise<{ text: string; sources: WebSource[] }>,
 ): Response {
   const encoder = new TextEncoder();
-  let heartbeat: number | undefined;
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
 
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -2277,210 +2283,211 @@ async function refundCookies(authHeaderRaw: string, spendId: number | null): Pro
 
 const CHAT_COOKIE_COST = 1;
 
-Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") {
-    return new Response(null, { headers: corsHeaders });
-  }
-
-  // Declared outside the try so the catch block below can still see them -
-  // variables scoped inside `try { }` are not visible from its own `catch`.
-  const authHeaderRaw = req.headers.get("Authorization");
-  let cookieCharge: CookieCharge | null = null;
-
-  try {
-    const body = (await readAiBody(req)) as ChatBody;
-    const DEEPSEEK_API_KEY = Deno.env.get("DEEPSEEK_API_KEY");
-    const OPENAI_API_KEY = Deno.env.get("OPENAI_API_KEY");
-
-    const candidateHasDocs = (body.documents?.length ?? 0) > 0;
-    const candidateInterlink = !!body.interlink && candidateHasDocs;
-    const lastUserMessage = body.messages[body.messages.length - 1];
-    const priorMessages = body.messages.slice(0, -1);
-    const webCurriculumAvailable = shouldUseWebCurriculumFallback(body.profile, body.messages);
-
-    let route: RouteDecision = body.forceWebSearch ? "web_search" : "direct";
-    if (!body.forceWebSearch) {
-      route = candidateHasDocs
-        ? "library"
-        : webCurriculumAvailable && questionNeedsWebCurriculumGuidance(body.messages, false)
-          ? "web_curriculum"
-          : "direct";
+Deno.serve(
+  withUsageScope("chat", async (req: Request) => {
+    if (req.method === "OPTIONS") {
+      return new Response(null, { headers: corsHeaders });
     }
 
-    if (route === "web_curriculum" && !webCurriculumAvailable) route = "direct";
+    // Declared outside the try so the catch block below can still see them -
+    // variables scoped inside `try { }` are not visible from its own `catch`.
+    const authHeaderRaw = req.headers.get("Authorization");
+    let cookieCharge: CookieCharge | null = null;
 
-    const hasDocs = route === "library" && candidateHasDocs;
-    const interlink = candidateInterlink && hasDocs;
-    const useWebSearch = route === "web_search";
-    const useWebCurriculum = route === "web_curriculum";
+    try {
+      const body = (await readAiBody(req)) as ChatBody;
+      const DEEPSEEK_API_KEY = Deno.env.get("DEEPSEEK_API_KEY");
+      const OPENAI_API_KEY = Deno.env.get("OPENAI_API_KEY");
 
-    const source = hasDocs ? (interlink ? "interlink" : "library") : "general";
+      const candidateHasDocs = (body.documents?.length ?? 0) > 0;
+      const candidateInterlink = !!body.interlink && candidateHasDocs;
+      const lastUserMessage = body.messages[body.messages.length - 1];
+      const priorMessages = body.messages.slice(0, -1);
+      const webCurriculumAvailable = shouldUseWebCurriculumFallback(body.profile, body.messages);
 
-    if (!OPENAI_API_KEY) {
-      return new Response(JSON.stringify({ error: "OpenAI API key not configured" }), {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    if ((!useWebSearch || body.mode === "Visuals") && !DEEPSEEK_API_KEY) {
-      return new Response(JSON.stringify({ error: "DeepSeek API key not configured" }), {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    // A student with nothing in their library gets a friendly nudge instead of
-    // an answer (the owner's call, 2026-12-17): G&D's job is answering from
-    // files too big to read yourself, so it asks for one first. Instant, no
-    // AI call and no credit spent. Greetings still get a normal reply.
-    if (
-      !candidateHasDocs &&
-      !body.forceWebSearch &&
-      body.mode !== "Visuals" &&
-      !isSmallTalk(lastUserMessage?.content ?? "")
-    ) {
-      let docCount = 1;
-      try {
-        docCount = await userDocumentCount(await verifiedUser(authHeaderRaw));
-      } catch (err) {
-        // Never block a question because this check failed: answer as usual.
-        console.error("library count failed:", err);
+      let route: RouteDecision = body.forceWebSearch ? "web_search" : "direct";
+      if (!body.forceWebSearch) {
+        route = candidateHasDocs
+          ? "library"
+          : webCurriculumAvailable && questionNeedsWebCurriculumGuidance(body.messages, false)
+            ? "web_curriculum"
+            : "direct";
       }
-      if (docCount === 0) return emptyLibraryNudge(body.profile);
-    }
 
-    // Charge before any AI provider is called, and after the config checks
-    // above - a misconfigured server should not cost a student a cookie for a
-    // request that was never going anywhere. One charge per message,
-    // regardless of which route (small talk / web / library / direct) it
-    // ends up taking below.
-    // A set's free follow-up (questions v2) is claimed once, atomically, and
-    // otherwise falls through to the usual charge.
-    const freeFollowup = body.freeFollowupSession
-      ? await claimFreeFollowup(authHeaderRaw, body.freeFollowupSession)
-      : false;
-    cookieCharge = freeFollowup
-      ? null
-      : await chargeCookies(authHeaderRaw, "chat", CHAT_COOKIE_COST);
-    if (cookieCharge?.status === "refused") {
-      return new Response(
-        JSON.stringify({
-          error: "out_of_cookies",
-          remaining: cookieCharge.remaining,
-          allowance: cookieCharge.allowance,
-        }),
-        { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-      );
-    }
+      if (route === "web_curriculum" && !webCurriculumAvailable) route = "direct";
 
-    let curriculumGuidance = "";
-    let webSources: WebSource[] = [];
-    // Timeline rows for work that finished BEFORE the answer stream opened.
-    // They go out with the stream's first flush rather than live, which is the
-    // honest thing available here: this hop runs before any route has committed
-    // to a response, and wrapping the whole handler in a stream to narrate a
-    // step that only fires on bare-topic questions would trade the JSON error
-    // path away on every route to buy narration on one.
-    const preludeFrames: AnswerProgressEvent[] = [];
+      const hasDocs = route === "library" && candidateHasDocs;
+      const interlink = candidateInterlink && hasDocs;
+      const useWebSearch = route === "web_search";
+      const useWebCurriculum = route === "web_curriculum";
 
-    if (useWebCurriculum) {
-      try {
-        const webResult = await callOpenAIWebCurriculumSync(
-          OPENAI_API_KEY,
-          body.profile,
-          lastUserMessage.content,
-        );
-        curriculumGuidance = webResult.text;
-        webSources = webResult.sources;
-        preludeFrames.push({
-          type: "step",
-          id: "web",
-          label: "Checked course outlines online",
-          icon: "web",
-          // No sources back means the search genuinely found nothing to stand
-          // on, even though it returned prose. That is `empty`, not `done`.
-          status: webSources.length > 0 ? "done" : "empty",
-          note: webSources.length > 0 ? `${webSources.length} sources` : "nothing usable found",
+      const source = hasDocs ? (interlink ? "interlink" : "library") : "general";
+
+      if (!OPENAI_API_KEY) {
+        return new Response(JSON.stringify({ error: "OpenAI API key not configured" }), {
+          status: 500,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
-        for (const webSource of webSources.slice(0, MAX_PROGRESS_DETAILS)) {
-          preludeFrames.push({
-            type: "step_detail",
-            stepId: "web",
-            text: webSource.title,
-            label: "Read",
-            icon: "web",
-          });
+      }
+
+      if ((!useWebSearch || body.mode === "Visuals") && !DEEPSEEK_API_KEY) {
+        return new Response(JSON.stringify({ error: "DeepSeek API key not configured" }), {
+          status: 500,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      // A student with nothing in their library gets a friendly nudge instead of
+      // an answer (the owner's call, 2026-12-17): G&D's job is answering from
+      // files too big to read yourself, so it asks for one first. Instant, no
+      // AI call and no credit spent. Greetings still get a normal reply.
+      if (
+        !candidateHasDocs &&
+        !body.forceWebSearch &&
+        body.mode !== "Visuals" &&
+        !isSmallTalk(lastUserMessage?.content ?? "")
+      ) {
+        let docCount = 1;
+        try {
+          docCount = await userDocumentCount(await verifiedUser(authHeaderRaw));
+        } catch (err) {
+          // Never block a question because this check failed: answer as usual.
+          console.error("library count failed:", err);
         }
-      } catch (err) {
-        console.error("OpenAI web curriculum search failed:", err);
-        curriculumGuidance =
-          "Web course outline search was requested but unavailable. Use broad course-level priorities, organise the answer by likely learning outcomes, and tell the student this fallback is not their official school syllabus.";
-        preludeFrames.push({
-          type: "step",
-          id: "web",
-          label: "Checked course outlines online",
-          icon: "web",
-          status: "failed",
-          error: "Course outline search was unavailable, so this answer is not syllabus-specific",
-        });
+        if (docCount === 0) return emptyLibraryNudge(body.profile);
       }
-    }
 
-    // ── Small talk: one call, straight to the student ──────────────────────
-    //
-    // Everything below this point is the study pipeline: retrieval, a research
-    // engine, then a styling pass. A greeting needs none of it, and paying for
-    // all of it is what made the app feel slow on the most ordinary message
-    // there is. Visuals is excluded because its whole output IS the pipeline.
-    if (
-      !candidateHasDocs &&
-      !body.forceWebSearch &&
-      body.mode !== "Visuals" &&
-      isSmallTalk(lastUserMessage?.content ?? "")
-    ) {
-      const fastResp = await callGPTStream(
-        OPENAI_API_KEY,
-        OPENAI_MODEL_FAST,
-        buildConversationalSystemPrompt(body.profile),
-        body.messages,
-      );
-      if (fastResp.ok) {
-        return new Response(streamWithSources(fastResp.body, []), {
-          headers: {
-            ...corsHeaders,
-            "Content-Type": "text/event-stream",
-            "X-Medai-Model": "gpt-conversational",
-            "X-Medai-Source": "general",
-          },
-        });
+      // Charge before any AI provider is called, and after the config checks
+      // above - a misconfigured server should not cost a student a cookie for a
+      // request that was never going anywhere. One charge per message,
+      // regardless of which route (small talk / web / library / direct) it
+      // ends up taking below.
+      // A set's free follow-up (questions v2) is claimed once, atomically, and
+      // otherwise falls through to the usual charge.
+      const freeFollowup = body.freeFollowupSession
+        ? await claimFreeFollowup(authHeaderRaw, body.freeFollowupSession)
+        : false;
+      cookieCharge = freeFollowup
+        ? null
+        : await chargeCookies(authHeaderRaw, "chat", CHAT_COOKIE_COST);
+      if (cookieCharge?.status === "refused") {
+        return new Response(
+          JSON.stringify({
+            error: "out_of_cookies",
+            remaining: cookieCharge.remaining,
+            allowance: cookieCharge.allowance,
+          }),
+          { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
       }
-      // Fall through to the full pipeline rather than failing: a student who
-      // said hello should never see an error screen for it.
-      console.error("conversational fast path failed:", fastResp.status);
-    }
 
-    if (body.mode === "Visuals") {
-      return visualStreamResponse(async () => {
-        let researchText = "";
-        let researchSource: "library" | "web" | "general" = "general";
-        let visualSources = webSources;
+      let curriculumGuidance = "";
+      let webSources: WebSource[] = [];
+      // Timeline rows for work that finished BEFORE the answer stream opened.
+      // They go out with the stream's first flush rather than live, which is the
+      // honest thing available here: this hop runs before any route has committed
+      // to a response, and wrapping the whole handler in a stream to narrate a
+      // step that only fires on bare-topic questions would trade the JSON error
+      // path away on every route to buy narration on one.
+      const preludeFrames: AnswerProgressEvent[] = [];
 
-        if (useWebSearch) {
-          const webResult = await callOpenAIWebVisualResearchSync(
+      if (useWebCurriculum) {
+        try {
+          const webResult = await callOpenAIWebCurriculumSync(
             OPENAI_API_KEY,
             body.profile,
             lastUserMessage.content,
           );
-          researchText = webResult.text;
-          researchSource = "web";
-          visualSources = webResult.sources;
-        } else if (hasDocs) {
-          const deepSeekMessages = [
-            ...priorMessages,
-            {
-              role: "user" as const,
-              content: `Student visual request: ${lastUserMessage.content}
+          curriculumGuidance = webResult.text;
+          webSources = webResult.sources;
+          preludeFrames.push({
+            type: "step",
+            id: "web",
+            label: "Checked course outlines online",
+            icon: "web",
+            // No sources back means the search genuinely found nothing to stand
+            // on, even though it returned prose. That is `empty`, not `done`.
+            status: webSources.length > 0 ? "done" : "empty",
+            note: webSources.length > 0 ? `${webSources.length} sources` : "nothing usable found",
+          });
+          for (const webSource of webSources.slice(0, MAX_PROGRESS_DETAILS)) {
+            preludeFrames.push({
+              type: "step_detail",
+              stepId: "web",
+              text: webSource.title,
+              label: "Read",
+              icon: "web",
+            });
+          }
+        } catch (err) {
+          console.error("OpenAI web curriculum search failed:", err);
+          curriculumGuidance =
+            "Web course outline search was requested but unavailable. Use broad course-level priorities, organise the answer by likely learning outcomes, and tell the student this fallback is not their official school syllabus.";
+          preludeFrames.push({
+            type: "step",
+            id: "web",
+            label: "Checked course outlines online",
+            icon: "web",
+            status: "failed",
+            error: "Course outline search was unavailable, so this answer is not syllabus-specific",
+          });
+        }
+      }
+
+      // ── Small talk: one call, straight to the student ──────────────────────
+      //
+      // Everything below this point is the study pipeline: retrieval, a research
+      // engine, then a styling pass. A greeting needs none of it, and paying for
+      // all of it is what made the app feel slow on the most ordinary message
+      // there is. Visuals is excluded because its whole output IS the pipeline.
+      if (
+        !candidateHasDocs &&
+        !body.forceWebSearch &&
+        body.mode !== "Visuals" &&
+        isSmallTalk(lastUserMessage?.content ?? "")
+      ) {
+        const fastResp = await callGPTStream(
+          OPENAI_API_KEY,
+          OPENAI_MODEL_FAST,
+          buildConversationalSystemPrompt(body.profile),
+          body.messages,
+        );
+        if (fastResp.ok) {
+          return new Response(streamWithSources(fastResp.body, []), {
+            headers: {
+              ...corsHeaders,
+              "Content-Type": "text/event-stream",
+              "X-Medai-Model": "gpt-conversational",
+              "X-Medai-Source": "general",
+            },
+          });
+        }
+        // Fall through to the full pipeline rather than failing: a student who
+        // said hello should never see an error screen for it.
+        console.error("conversational fast path failed:", fastResp.status);
+      }
+
+      if (body.mode === "Visuals") {
+        return visualStreamResponse(async () => {
+          let researchText = "";
+          let researchSource: "library" | "web" | "general" = "general";
+          let visualSources = webSources;
+
+          if (useWebSearch) {
+            const webResult = await callOpenAIWebVisualResearchSync(
+              OPENAI_API_KEY,
+              body.profile,
+              lastUserMessage.content,
+            );
+            researchText = webResult.text;
+            researchSource = "web";
+            visualSources = webResult.sources;
+          } else if (hasDocs) {
+            const deepSeekMessages = [
+              ...priorMessages,
+              {
+                role: "user" as const,
+                content: `Student visual request: ${lastUserMessage.content}
 
 ---
 ${curriculumGuidance ? `WEB CURRICULUM GUIDANCE:\n${curriculumGuidance}\n\n---\n` : ""}
@@ -2495,23 +2502,23 @@ Include:
 - any uncertainty.
 
 Do not write animation code yet.`,
-            },
-          ];
+              },
+            ];
 
-          researchText = await callDeepSeekSync(
-            DEEPSEEK_API_KEY!,
-            buildDeepSeekSystemPrompt(body.profile, body.documents!, interlink, useWebCurriculum),
-            deepSeekMessages,
-            DEEPSEEK_DOCUMENT_TIMEOUT_MS,
-          );
-          researchSource = "library";
-        } else {
-          const deepSeekMessages = curriculumGuidance
-            ? [
-                ...priorMessages,
-                {
-                  role: "user" as const,
-                  content: `Student visual request: ${lastUserMessage.content}
+            researchText = await callDeepSeekSync(
+              DEEPSEEK_API_KEY!,
+              buildDeepSeekSystemPrompt(body.profile, body.documents!, interlink, useWebCurriculum),
+              deepSeekMessages,
+              DEEPSEEK_DOCUMENT_TIMEOUT_MS,
+            );
+            researchSource = "library";
+          } else {
+            const deepSeekMessages = curriculumGuidance
+              ? [
+                  ...priorMessages,
+                  {
+                    role: "user" as const,
+                    content: `Student visual request: ${lastUserMessage.content}
 
 ---
 WEB CURRICULUM GUIDANCE:
@@ -2519,277 +2526,277 @@ ${curriculumGuidance}
 ---
 
 Prepare the factual research brief for an educational animation. Include the process or sequence, visual objects/entities, short on-screen labels, and any uncertainty. Do not write animation code yet.`,
-                },
-              ]
-            : [
-                ...priorMessages,
-                {
-                  role: "user" as const,
-                  content: `Student visual request: ${lastUserMessage.content}
+                  },
+                ]
+              : [
+                  ...priorMessages,
+                  {
+                    role: "user" as const,
+                    content: `Student visual request: ${lastUserMessage.content}
 
 Prepare the factual research brief for an educational animation. Include the process or sequence, visual objects/entities, short on-screen labels, and any uncertainty. Do not write animation code yet.`,
-                },
-              ];
+                  },
+                ];
 
-          researchText = await callDeepSeekSync(
-            DEEPSEEK_API_KEY!,
-            buildDeepSeekDirectSystemPrompt(body.profile, useWebCurriculum),
-            deepSeekMessages,
-            DEEPSEEK_CHAT_TIMEOUT_MS,
-          );
-        }
-
-        const finalAnimation = await createVisualAnimationText({
-          deepSeekApiKey: DEEPSEEK_API_KEY!,
-          openAIApiKey: OPENAI_API_KEY,
-          profile: body.profile,
-          priorMessages,
-          studentQuestion: lastUserMessage.content,
-          researchText:
-            curriculumGuidance && !researchText.includes(curriculumGuidance)
-              ? `${researchText}\n\nWeb curriculum guidance:\n${curriculumGuidance}`
-              : researchText,
-          researchSource,
-        });
-
-        return { text: finalAnimation, sources: visualSources };
-      });
-    }
-
-    if (useWebSearch) {
-      // The search itself is the wait - one blocking Responses call that can run
-      // most of a minute - and it used to be spent behind a completely silent
-      // socket. The shell opens the stream first so the student can at least see
-      // that a search is running and, as they land, which pages it found.
-      //
-      // The failure path is UNCHANGED and stays inside run(): a web answer that
-      // times out has always come back as a friendly 200, never an error, so
-      // there is nothing here for the shell's error branch to do. The one thing
-      // that could not survive the move is the "web-search-timeout" value in the
-      // X-Medai-Model header (headers are committed before the outcome is
-      // known); the failed `web` row now carries that signal instead, and the
-      // console.error below is untouched.
-      return progressStreamResponse({
-        headers: { "X-Medai-Model": "gpt-web-search", "X-Medai-Source": "general" },
-        prelude: [
-          {
-            type: "step",
-            id: "web",
-            label: "Searching the web",
-            icon: "web",
-            status: "active",
-            detailLabel: "Found",
-            detailIcon: "web",
-          },
-        ],
-        failureMessage:
-          "Web search took too long to finish. Try again in a moment, or turn Web off and I can answer from general knowledge.",
-        run: async (emit) => {
-          try {
-            const webResult = await callOpenAIWebAnswerSync(
-              OPENAI_API_KEY,
-              body.profile,
-              body.mode,
-              body.messages,
+            researchText = await callDeepSeekSync(
+              DEEPSEEK_API_KEY!,
+              buildDeepSeekDirectSystemPrompt(body.profile, useWebCurriculum),
+              deepSeekMessages,
+              DEEPSEEK_CHAT_TIMEOUT_MS,
             );
-            for (const webSource of webResult.sources.slice(0, MAX_PROGRESS_DETAILS)) {
-              emit({ type: "step_detail", stepId: "web", text: webSource.title });
-            }
-            // No citable sources back is a real outcome of a search, not a
-            // success - the answer that follows is general knowledge.
-            emit({
-              type: "step",
-              id: "web",
-              status: webResult.sources.length > 0 ? "done" : "empty",
-              note:
-                webResult.sources.length > 0
-                  ? `${webResult.sources.length} sources`
-                  : "no usable sources",
-            });
-            return { text: webResult.text, sources: webResult.sources };
-          } catch (err) {
-            console.error("OpenAI web answer failed:", err);
-            emit({
-              type: "step",
-              id: "web",
-              status: "failed",
-              error: "Web search did not finish in time",
-            });
-            return {
-              text: "Web search took too long to finish. Try again in a moment, or turn Web off and I can answer from general knowledge.",
-            };
           }
-        },
-      });
-    }
 
-    if (hasDocs) {
-      // Same value the branch used to read as `body.documents!`; `hasDocs` is
-      // only true when the array is non-empty.
-      const docs = body.documents ?? [];
-      const deepSeekMessages = [
-        ...priorMessages,
-        {
-          role: "user" as const,
-          content: `Student question: ${lastUserMessage.content}
+          const finalAnimation = await createVisualAnimationText({
+            deepSeekApiKey: DEEPSEEK_API_KEY!,
+            openAIApiKey: OPENAI_API_KEY,
+            profile: body.profile,
+            priorMessages,
+            studentQuestion: lastUserMessage.content,
+            researchText:
+              curriculumGuidance && !researchText.includes(curriculumGuidance)
+                ? `${researchText}\n\nWeb curriculum guidance:\n${curriculumGuidance}`
+                : researchText,
+            researchSource,
+          });
+
+          return { text: finalAnimation, sources: visualSources };
+        });
+      }
+
+      if (useWebSearch) {
+        // The search itself is the wait - one blocking Responses call that can run
+        // most of a minute - and it used to be spent behind a completely silent
+        // socket. The shell opens the stream first so the student can at least see
+        // that a search is running and, as they land, which pages it found.
+        //
+        // The failure path is UNCHANGED and stays inside run(): a web answer that
+        // times out has always come back as a friendly 200, never an error, so
+        // there is nothing here for the shell's error branch to do. The one thing
+        // that could not survive the move is the "web-search-timeout" value in the
+        // X-Medai-Model header (headers are committed before the outcome is
+        // known); the failed `web` row now carries that signal instead, and the
+        // console.error below is untouched.
+        return progressStreamResponse({
+          headers: { "X-Medai-Model": "gpt-web-search", "X-Medai-Source": "general" },
+          prelude: [
+            {
+              type: "step",
+              id: "web",
+              label: "Searching the web",
+              icon: "web",
+              status: "active",
+              detailLabel: "Found",
+              detailIcon: "web",
+            },
+          ],
+          failureMessage:
+            "Web search took too long to finish. Try again in a moment, or turn Web off and I can answer from general knowledge.",
+          run: async (emit) => {
+            try {
+              const webResult = await callOpenAIWebAnswerSync(
+                OPENAI_API_KEY,
+                body.profile,
+                body.mode,
+                body.messages,
+              );
+              for (const webSource of webResult.sources.slice(0, MAX_PROGRESS_DETAILS)) {
+                emit({ type: "step_detail", stepId: "web", text: webSource.title });
+              }
+              // No citable sources back is a real outcome of a search, not a
+              // success - the answer that follows is general knowledge.
+              emit({
+                type: "step",
+                id: "web",
+                status: webResult.sources.length > 0 ? "done" : "empty",
+                note:
+                  webResult.sources.length > 0
+                    ? `${webResult.sources.length} sources`
+                    : "no usable sources",
+              });
+              return { text: webResult.text, sources: webResult.sources };
+            } catch (err) {
+              console.error("OpenAI web answer failed:", err);
+              emit({
+                type: "step",
+                id: "web",
+                status: "failed",
+                error: "Web search did not finish in time",
+              });
+              return {
+                text: "Web search took too long to finish. Try again in a moment, or turn Web off and I can answer from general knowledge.",
+              };
+            }
+          },
+        });
+      }
+
+      if (hasDocs) {
+        // Same value the branch used to read as `body.documents!`; `hasDocs` is
+        // only true when the array is non-empty.
+        const docs = body.documents ?? [];
+        const deepSeekMessages = [
+          ...priorMessages,
+          {
+            role: "user" as const,
+            content: `Student question: ${lastUserMessage.content}
 
 ---
 ${curriculumGuidance ? `WEB CURRICULUM GUIDANCE:\n${curriculumGuidance}\n\n---\n` : ""}
 
 Answer the student's question by finding the exact relevant evidence in the uploaded document content first. Show where it came from, then explain using the style instructions in your system prompt.`,
-        },
-      ];
+          },
+        ];
 
-      // The rows that describe work already done by the time this request
-      // arrived: any web-curriculum hop, then the student's own files.
-      const docProgress = [...preludeFrames, ...readingProgressFrames(docs)];
+        // The rows that describe work already done by the time this request
+        // arrived: any web-curriculum hop, then the student's own files.
+        const docProgress = [...preludeFrames, ...readingProgressFrames(docs)];
 
-      // Detailed+ writes its own notes: same research engine, but it streams the
-      // finished answer instead of a draft for a second model to restyle.
-      if (body.mode === "Detailed+") {
-        return deepSeekNotesResponse({
-          apiKey: DEEPSEEK_API_KEY!,
-          systemPrompt: `${buildDeepSeekSystemPrompt(body.profile, docs, interlink, useWebCurriculum, { finalAnswer: true })}
+        // Detailed+ writes its own notes: same research engine, but it streams the
+        // finished answer instead of a draft for a second model to restyle.
+        if (body.mode === "Detailed+") {
+          return deepSeekNotesResponse({
+            apiKey: DEEPSEEK_API_KEY!,
+            systemPrompt: `${buildDeepSeekSystemPrompt(body.profile, docs, interlink, useWebCurriculum, { finalAnswer: true })}
 
 ${buildDeepSeekNotesSystemPrompt(body.profile, body.mode, interlink, useWebCurriculum, docs)}`,
-          messages: deepSeekMessages,
-          model: "deepseek-notes-library",
-          mode: body.mode,
-          source,
-          sources: webSources,
-          timeoutMs: DEEPSEEK_DOCUMENT_TIMEOUT_MS,
-          progress: [...docProgress, WRITING_FRAME],
-        });
-      }
+            messages: deepSeekMessages,
+            model: "deepseek-notes-library",
+            mode: body.mode,
+            source,
+            sources: webSources,
+            timeoutMs: DEEPSEEK_DOCUMENT_TIMEOUT_MS,
+            progress: [...docProgress, WRITING_FRAME],
+          });
+        }
 
-      // ── The document route in ONE hop, opt-in ────────────────────────────
-      //
-      // OFF UNLESS THE REQUEST ASKS FOR IT. Everything below this block is the
-      // pipeline exactly as it shipped, and `body.singleHop` absent must leave
-      // it that way byte for byte - this function answers the website and the
-      // native mobile app from one deployment, with no staging copy to try a
-      // rewrite on, so the flag IS the staging environment. Flip it per request
-      // (see `singleHop` in src/lib/chat-client.ts) and run the same question
-      // both ways against the live function.
-      //
-      // What it changes: the blocking, non-streamed research draft is gone. The
-      // two-hop path below asks DeepSeek for a full 8192-token draft with
-      // `stream: false`, waits out the whole thing, and only then starts GPT -
-      // 8 to 25 seconds before the first character, on the route that fires for
-      // every student who has ever uploaded a file. Here the same engine, given
-      // the same retrieval instructions, writes the finished answer itself and
-      // streams it. This is not new architecture: it is exactly what Detailed+
-      // does directly above, in production, today.
-      //
-      // The two things the retired GPT hop used to own are handed over
-      // explicitly rather than assumed - see SINGLE_HOP_CONTRACT for the length
-      // discipline and the citation-versus-length rule.
-      // 2026-12-21 (owner's call): ONE hop is now the default. No answer is
-      // passed to a second model any more; it only added waiting. Send
-      // singleHop: false to get the old two-hop path for comparison.
-      if (body.singleHop !== false) {
-        return deepSeekNotesResponse({
-          apiKey: DEEPSEEK_API_KEY!,
-          systemPrompt: `${buildDeepSeekSystemPrompt(body.profile, docs, interlink, useWebCurriculum, { finalAnswer: true })}
+        // ── The document route in ONE hop, opt-in ────────────────────────────
+        //
+        // OFF UNLESS THE REQUEST ASKS FOR IT. Everything below this block is the
+        // pipeline exactly as it shipped, and `body.singleHop` absent must leave
+        // it that way byte for byte - this function answers the website and the
+        // native mobile app from one deployment, with no staging copy to try a
+        // rewrite on, so the flag IS the staging environment. Flip it per request
+        // (see `singleHop` in src/lib/chat-client.ts) and run the same question
+        // both ways against the live function.
+        //
+        // What it changes: the blocking, non-streamed research draft is gone. The
+        // two-hop path below asks DeepSeek for a full 8192-token draft with
+        // `stream: false`, waits out the whole thing, and only then starts GPT -
+        // 8 to 25 seconds before the first character, on the route that fires for
+        // every student who has ever uploaded a file. Here the same engine, given
+        // the same retrieval instructions, writes the finished answer itself and
+        // streams it. This is not new architecture: it is exactly what Detailed+
+        // does directly above, in production, today.
+        //
+        // The two things the retired GPT hop used to own are handed over
+        // explicitly rather than assumed - see SINGLE_HOP_CONTRACT for the length
+        // discipline and the citation-versus-length rule.
+        // 2026-12-21 (owner's call): ONE hop is now the default. No answer is
+        // passed to a second model any more; it only added waiting. Send
+        // singleHop: false to get the old two-hop path for comparison.
+        if (body.singleHop !== false) {
+          return deepSeekNotesResponse({
+            apiKey: DEEPSEEK_API_KEY!,
+            systemPrompt: `${buildDeepSeekSystemPrompt(body.profile, docs, interlink, useWebCurriculum, { finalAnswer: true })}
 
 ${buildDeepSeekNotesSystemPrompt(body.profile, body.mode, interlink, useWebCurriculum, docs)}
 
 ${SINGLE_HOP_CONTRACT}`,
-          messages: [
-            ...priorMessages,
-            {
-              role: "user" as const,
-              // The tail is the rewriter's own closing instruction, kept
-              // verbatim where it still applies. It is not decoration: mode
-              // length limits lived in the GPT turn, and a retrieval engine
-              // told to "search thoroughly" will happily write four times the
-              // brief unless the final turn says otherwise.
-              content: `${deepSeekMessages[deepSeekMessages.length - 1].content}
-
-Now produce the final answer STRICTLY following the ${body.mode} mode rules in your system prompt. Do not exceed the length and structure limits for that mode. The required "Source:" line is exempt from those limits and must still be there.`,
-            },
-          ],
-          model: useWebCurriculum
-            ? "deepseek-single-hop-library-web-curriculum"
-            : "deepseek-single-hop-library",
-          source,
-          sources: webSources,
-          timeoutMs: DEEPSEEK_DOCUMENT_TIMEOUT_MS,
-          maxTokens: answerTokenCap(body.mode),
-          mode: body.mode,
-          progress: [...docProgress, WRITING_FRAME],
-        });
-      }
-
-      // ── The shipped two-hop path, now narrated ───────────────────────────
-      //
-      // Unchanged in what it asks the models for: the same research draft, the
-      // same rewriter prompt, the same messages, the same header labels. What
-      // changed is WHEN the response starts. It used to begin after the draft
-      // came back, so the draft - the longest single wait in the app - was
-      // invisible, and "the chat is frozen" was a fair description of a screen
-      // showing nothing for 25 seconds. Opening the stream first buys the
-      // student a live account of it.
-      //
-      // The cost of opening early is the JSON error response; progressStream
-      // Response's header explains the trade and how a failure now reaches the
-      // student. `onFailure` keeps the one thing that must not be lost with it:
-      // the refund the outer catch used to run. That catch no longer sees these
-      // failures, so there is no double refund.
-      return progressStreamResponse({
-        headers: {
-          "X-Medai-Model": useWebCurriculum
-            ? "deepseek-to-openai-library-web-curriculum"
-            : "deepseek-to-openai-library",
-          "X-Medai-Source": source,
-        },
-        prelude: [
-          ...docProgress,
-          {
-            type: "step",
-            id: "sources",
-            label: "Pulling the strongest sources",
-            icon: "retrieval",
-            status: "active",
-          },
-        ],
-        failureMessage: "G&D could not finish this answer. Please try again.",
-        onFailure: async () => {
-          const charge = cookieCharge;
-          if (charge?.status === "charged" && authHeaderRaw) {
-            await refundCookies(authHeaderRaw, charge.spendId);
-          }
-        },
-        run: async (emit) => {
-          const deepSeekText = await callDeepSeekSync(
-            DEEPSEEK_API_KEY!,
-            buildDeepSeekSystemPrompt(body.profile, docs, interlink, useWebCurriculum),
-            deepSeekMessages,
-            DEEPSEEK_DOCUMENT_TIMEOUT_MS,
-          );
-
-          emit(researchDraftFrame(deepSeekText));
-          emit(WRITING_FRAME);
-
-          // openAIRewriteResponse's body, inlined because the response has
-          // already been committed as a 200 - there is no JSON error branch
-          // left to reuse. The prompts, the tier, and the failure copy are the
-          // same; keep them in step with that function.
-          const gptResp = await callGPTStream(
-            OPENAI_API_KEY,
-            answerModel(body.mode),
-            buildGPTRewriterSystemPrompt(
-              body.profile,
-              body.mode,
-              interlink,
-              useWebCurriculum,
-              true,
-            ),
-            [
+            messages: [
               ...priorMessages,
               {
                 role: "user" as const,
-                content: `Student question: ${lastUserMessage.content}
+                // The tail is the rewriter's own closing instruction, kept
+                // verbatim where it still applies. It is not decoration: mode
+                // length limits lived in the GPT turn, and a retrieval engine
+                // told to "search thoroughly" will happily write four times the
+                // brief unless the final turn says otherwise.
+                content: `${deepSeekMessages[deepSeekMessages.length - 1].content}
+
+Now produce the final answer STRICTLY following the ${body.mode} mode rules in your system prompt. Do not exceed the length and structure limits for that mode. The required "Source:" line is exempt from those limits and must still be there.`,
+              },
+            ],
+            model: useWebCurriculum
+              ? "deepseek-single-hop-library-web-curriculum"
+              : "deepseek-single-hop-library",
+            source,
+            sources: webSources,
+            timeoutMs: DEEPSEEK_DOCUMENT_TIMEOUT_MS,
+            maxTokens: answerTokenCap(body.mode),
+            mode: body.mode,
+            progress: [...docProgress, WRITING_FRAME],
+          });
+        }
+
+        // ── The shipped two-hop path, now narrated ───────────────────────────
+        //
+        // Unchanged in what it asks the models for: the same research draft, the
+        // same rewriter prompt, the same messages, the same header labels. What
+        // changed is WHEN the response starts. It used to begin after the draft
+        // came back, so the draft - the longest single wait in the app - was
+        // invisible, and "the chat is frozen" was a fair description of a screen
+        // showing nothing for 25 seconds. Opening the stream first buys the
+        // student a live account of it.
+        //
+        // The cost of opening early is the JSON error response; progressStream
+        // Response's header explains the trade and how a failure now reaches the
+        // student. `onFailure` keeps the one thing that must not be lost with it:
+        // the refund the outer catch used to run. That catch no longer sees these
+        // failures, so there is no double refund.
+        return progressStreamResponse({
+          headers: {
+            "X-Medai-Model": useWebCurriculum
+              ? "deepseek-to-openai-library-web-curriculum"
+              : "deepseek-to-openai-library",
+            "X-Medai-Source": source,
+          },
+          prelude: [
+            ...docProgress,
+            {
+              type: "step",
+              id: "sources",
+              label: "Pulling the strongest sources",
+              icon: "retrieval",
+              status: "active",
+            },
+          ],
+          failureMessage: "G&D could not finish this answer. Please try again.",
+          onFailure: async () => {
+            const charge = cookieCharge;
+            if (charge?.status === "charged" && authHeaderRaw) {
+              await refundCookies(authHeaderRaw, charge.spendId);
+            }
+          },
+          run: async (emit) => {
+            const deepSeekText = await callDeepSeekSync(
+              DEEPSEEK_API_KEY!,
+              buildDeepSeekSystemPrompt(body.profile, docs, interlink, useWebCurriculum),
+              deepSeekMessages,
+              DEEPSEEK_DOCUMENT_TIMEOUT_MS,
+            );
+
+            emit(researchDraftFrame(deepSeekText));
+            emit(WRITING_FRAME);
+
+            // openAIRewriteResponse's body, inlined because the response has
+            // already been committed as a 200 - there is no JSON error branch
+            // left to reuse. The prompts, the tier, and the failure copy are the
+            // same; keep them in step with that function.
+            const gptResp = await callGPTStream(
+              OPENAI_API_KEY,
+              answerModel(body.mode),
+              buildGPTRewriterSystemPrompt(
+                body.profile,
+                body.mode,
+                interlink,
+                useWebCurriculum,
+                true,
+              ),
+              [
+                ...priorMessages,
+                {
+                  role: "user" as const,
+                  content: `Student question: ${lastUserMessage.content}
 
 Research draft (document retrieval):
 """
@@ -2797,28 +2804,28 @@ ${deepSeekText}
 """
 
 ${curriculumGuidance ? `Web curriculum guidance:\n${curriculumGuidance}\n\n` : ""}Now produce the final answer STRICTLY following the ${body.mode} mode rules in your system prompt. Do not exceed the length and structure limits for that mode. Do not add facts outside the research draft. Never mention the research draft, DeepSeek, GPT, OpenAI, or any internal step in your answer.`,
-              },
-            ],
-            body.mode,
-          );
+                },
+              ],
+              body.mode,
+            );
 
-          if (!gptResp.ok) {
-            const text = await gptResp.text();
-            console.error("OpenAI rewrite error:", gptResp.status, text);
-            throw new StudentFacingError(gptRewriteErrorMessage(gptResp.status), gptResp.status);
-          }
+            if (!gptResp.ok) {
+              const text = await gptResp.text();
+              console.error("OpenAI rewrite error:", gptResp.status, text);
+              throw new StudentFacingError(gptRewriteErrorMessage(gptResp.status), gptResp.status);
+            }
 
-          return { stream: gptResp.body, sources: webSources };
-        },
-      });
-    } else {
-      // Plain chat: DeepSeek prepares the factual draft, OpenAI applies the selected mode.
-      const deepSeekMessages = curriculumGuidance
-        ? [
-            ...priorMessages,
-            {
-              role: "user" as const,
-              content: `Student question: ${lastUserMessage.content}
+            return { stream: gptResp.body, sources: webSources };
+          },
+        });
+      } else {
+        // Plain chat: DeepSeek prepares the factual draft, OpenAI applies the selected mode.
+        const deepSeekMessages = curriculumGuidance
+          ? [
+              ...priorMessages,
+              {
+                role: "user" as const,
+                content: `Student question: ${lastUserMessage.content}
 
 ---
 WEB CURRICULUM GUIDANCE:
@@ -2826,79 +2833,80 @@ ${curriculumGuidance}
 ---
 
 Prepare the factual draft for a final teaching answer.`,
-            },
-          ]
-        : body.messages;
+              },
+            ]
+          : body.messages;
 
-      // See the library branch: Detailed+ answers itself.
-      if (body.mode === "Detailed+") {
-        return deepSeekNotesResponse({
-          apiKey: DEEPSEEK_API_KEY!,
-          systemPrompt: buildDeepSeekNotesSystemPrompt(
-            body.profile,
-            body.mode,
-            false,
-            useWebCurriculum,
-            null,
-          ),
-          messages: deepSeekMessages,
-          model: "deepseek-notes",
-          mode: body.mode,
-          source,
-          sources: webSources,
-          timeoutMs: DEEPSEEK_CHAT_TIMEOUT_MS,
-          progress: [...preludeFrames, WRITING_FRAME],
-        });
-      }
+        // See the library branch: Detailed+ answers itself.
+        if (body.mode === "Detailed+") {
+          return deepSeekNotesResponse({
+            apiKey: DEEPSEEK_API_KEY!,
+            systemPrompt: buildDeepSeekNotesSystemPrompt(
+              body.profile,
+              body.mode,
+              false,
+              useWebCurriculum,
+              null,
+            ),
+            messages: deepSeekMessages,
+            model: "deepseek-notes",
+            mode: body.mode,
+            source,
+            sources: webSources,
+            timeoutMs: DEEPSEEK_CHAT_TIMEOUT_MS,
+            progress: [...preludeFrames, WRITING_FRAME],
+          });
+        }
 
-      // ONE hop, streamed. The blocking research draft that used to sit here put
-      // the first character of a plain answer on screen after 64 seconds
-      // (measured against production), which students reported as the chat
-      // freezing. See buildDirectAnswerSystemPrompt for why the second model
-      // had nothing to do on this route.
-      return openAIRewriteResponse({
-        apiKey: OPENAI_API_KEY,
-        systemPrompt: buildDirectAnswerSystemPrompt(body.profile, body.mode, useWebCurriculum),
-        messages: curriculumGuidance
-          ? [
-              ...priorMessages,
-              {
-                role: "user" as const,
-                content: `${lastUserMessage.content}
+        // ONE hop, streamed. The blocking research draft that used to sit here put
+        // the first character of a plain answer on screen after 64 seconds
+        // (measured against production), which students reported as the chat
+        // freezing. See buildDirectAnswerSystemPrompt for why the second model
+        // had nothing to do on this route.
+        return openAIRewriteResponse({
+          apiKey: OPENAI_API_KEY,
+          systemPrompt: buildDirectAnswerSystemPrompt(body.profile, body.mode, useWebCurriculum),
+          messages: curriculumGuidance
+            ? [
+                ...priorMessages,
+                {
+                  role: "user" as const,
+                  content: `${lastUserMessage.content}
 
 ---
 WEB CURRICULUM GUIDANCE (use this for what to prioritise; do not mention it):
 ${curriculumGuidance}
 ---`,
-              },
-            ]
-          : body.messages,
-        mode: body.mode,
-        model: useWebCurriculum ? "openai-direct-web-curriculum" : "openai-direct",
-        source,
-        sources: webSources,
-        // One row, because there is honestly only one piece of work here: this
-        // route has no retrieval and no research hop, and inventing a "thinking"
-        // step to pad the rail would be the client's scripted guess wearing the
-        // server's authority. Any web-curriculum row earned its place - that
-        // hop really did run, and it is most of the wait when it does.
-        progress: [...preludeFrames, WRITING_FRAME],
-      });
+                },
+              ]
+            : body.messages,
+          mode: body.mode,
+          model: useWebCurriculum ? "openai-direct-web-curriculum" : "openai-direct",
+          source,
+          sources: webSources,
+          // One row, because there is honestly only one piece of work here: this
+          // route has no retrieval and no research hop, and inventing a "thinking"
+          // step to pad the rail would be the client's scripted guess wearing the
+          // server's authority. Any web-curriculum row earned its place - that
+          // hop really did run, and it is most of the wait when it does.
+          progress: [...preludeFrames, WRITING_FRAME],
+        });
+      }
+    } catch (e) {
+      console.error("chat error:", e);
+      // Charge first, refund on failure - see the header note above
+      // chargeCookies(). Every branch that reaches this catch failed outright
+      // (threw all the way out), which is exactly the case a refund is for.
+      if (cookieCharge?.status === "charged" && authHeaderRaw) {
+        await refundCookies(authHeaderRaw, cookieCharge.spendId);
+      }
+      return new Response(
+        JSON.stringify({ error: e instanceof Error ? e.message : "Unknown error" }),
+        {
+          status: e instanceof UsageLimitError ? e.status : 500,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        },
+      );
     }
-  } catch (e) {
-    console.error("chat error:", e);
-    // Charge first, refund on failure - see the header note above
-    // chargeCookies(). Every branch that reaches this catch failed outright
-    // (threw all the way out), which is exactly the case a refund is for.
-    if (cookieCharge?.status === "charged" && authHeaderRaw) {
-      await refundCookies(authHeaderRaw, cookieCharge.spendId);
-    }
-    return new Response(
-      JSON.stringify({ error: e instanceof Error ? e.message : "Unknown error" }),
-      {
-        status: e instanceof UsageLimitError ? e.status : 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      },
-    );
-  }
-});
+  }),
+);

@@ -6,6 +6,7 @@ import {
   chargeAiCreditsFor,
   refundAiCredits,
 } from "../_shared/usage-limits.ts";
+import { withUsageScope } from "../_shared/ai-usage.ts";
 // G&D - Last Minute study synthesis.
 //
 // Turns up to 10 of the user's ready study files into one topic-organized master note.
@@ -172,259 +173,262 @@ async function refundCookies(authHeaderRaw: string, spendId: number | null): Pro
   await refundAiCredits(authHeaderRaw, spendId);
 }
 
-Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+Deno.serve(
+  withUsageScope("last-minute", async (req: Request) => {
+    if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
-  // Both declared outside the try so the catch-all at the bottom can still
-  // see them - a variable scoped inside `try { }` is not visible from its own
-  // `catch`, and a network failure or timeout on the DeepSeek fetch below
-  // throws straight past every inline `if (!upstream.ok)`-style check into
-  // that catch, so it is the one place refunding truly cannot be skipped.
-  const authHeader = req.headers.get("Authorization") ?? "";
-  let cookieCharge: CookieCharge | null = null;
+    // Both declared outside the try so the catch-all at the bottom can still
+    // see them - a variable scoped inside `try { }` is not visible from its own
+    // `catch`, and a network failure or timeout on the DeepSeek fetch below
+    // throws straight past every inline `if (!upstream.ok)`-style check into
+    // that catch, so it is the one place refunding truly cannot be skipped.
+    const authHeader = req.headers.get("Authorization") ?? "";
+    let cookieCharge: CookieCharge | null = null;
 
-  try {
-    const token = authHeader.replace("Bearer ", "");
-    if (!token) return json({ error: "Missing authorization." }, 401);
-
-    const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
-    const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const DEEPSEEK_API_KEY = Deno.env.get("DEEPSEEK_API_KEY");
-    if (!DEEPSEEK_API_KEY) return json({ error: "DeepSeek API key not configured." }, 500);
-
-    const admin = createClient(SUPABASE_URL, SERVICE_ROLE);
-    const { data: userData, error: userErr } = await admin.auth.getUser(token);
-    const user = userData?.user;
-    if (userErr || !user) return json({ error: "Invalid session." }, 401);
-
-    const body = (await readAiBody(req)) as {
-      docIds?: string[];
-      pages?: Record<string, unknown>;
-    };
-    const docIds = Array.isArray(body.docIds)
-      ? [...new Set(body.docIds.filter(Boolean))].slice(0, MAX_DOCS)
-      : [];
-    if (docIds.length === 0) return json({ error: "Choose at least one study file." }, 400);
-    // Optional: only these PDF pages of a file (the chat's "Save as Last Minute
-    // sheet" sends the pages an answer cited). The page limit then applies to
-    // the pages picked, not to the whole file.
-    const pickedPages = new Map<string, number[]>();
-    for (const [id, list] of Object.entries(body.pages ?? {})) {
-      if (!docIds.includes(id) || !Array.isArray(list)) continue;
-      const pages = [...new Set(list.map(Number).filter((n) => Number.isInteger(n) && n > 0))].sort(
-        (a, b) => a - b,
-      );
-      if (pages.length > MAX_PAGES) {
-        return json({ error: `Pick at most ${MAX_PAGES} pages per file.` }, 400);
-      }
-      if (pages.length) pickedPages.set(id, pages);
-    }
-
-    const { data: docs, error: docsErr } = await admin
-      .from("documents")
-      .select("id, user_id, file_name, file_type, extracted_text, extract_status, page_count")
-      .eq("user_id", user.id)
-      .in("id", docIds);
-    if (docsErr) return json({ error: "Could not load selected documents." }, 500);
-
-    const rows = ((docs ?? []) as DocumentRow[]).filter((doc) => doc.user_id === user.id);
-    if (rows.length !== docIds.length) {
-      return json({ error: "Some selected documents could not be found." }, 404);
-    }
-
-    const invalid = rows.find((doc) => {
-      const kind = fileKind(doc);
-      const pageCount = doc.page_count ?? 0;
-      const hasText = Boolean((doc.extracted_text ?? "").trim());
-      const ready = doc.extract_status === "ready" || (!doc.extract_status && hasText);
-      return (
-        !kind ||
-        ((kind === "pdf" || kind === "pptx") &&
-          pageCount > MAX_PAGES &&
-          !pickedPages.has(doc.id)) ||
-        !ready ||
-        !hasText
-      );
-    });
-    if (invalid) {
-      const kind = fileKind(invalid);
-      if (!kind) {
-        return json(
-          {
-            error: `${invalid.file_name} is not a supported Last Minute file. Use PDF, PowerPoint, Word, text, or image notes.`,
-          },
-          400,
-        );
-      }
-      if (
-        (kind === "pdf" || kind === "pptx") &&
-        (invalid.page_count ?? 0) > MAX_PAGES &&
-        !pickedPages.has(invalid.id)
-      ) {
-        return json(
-          {
-            error: `${invalid.file_name} is over ${MAX_PAGES} ${kind === "pptx" ? "slides" : "pages"}.`,
-          },
-          400,
-        );
-      }
-      if (invalid.extract_status && invalid.extract_status !== "ready") {
-        return json({ error: `${invalid.file_name} is still processing.` }, 409);
-      }
-      return json({ error: `${invalid.file_name} has no extracted text yet.` }, 409);
-    }
-
-    // extracted_text is only a preview of a long file; the full text lives in
-    // its chunks, each stamped with its pages. The view resolves a pooled copy
-    // of a shared textbook; where it does not exist the raw table is the same.
-    const pagesFromChunks = async (documentId: string, pages: number[]): Promise<string> => {
-      for (const table of ["document_chunks_effective", "document_chunks"]) {
-        const { data, error } = await admin
-          .from(table)
-          .select("chunk_index, content")
-          .eq("document_id", documentId)
-          .lte("page_start", pages[pages.length - 1])
-          .gte("page_end", pages[0])
-          .order("chunk_index", { ascending: true });
-        if (error) continue;
-        const joined = ((data ?? []) as { content: string }[]).map((r) => r.content).join("\n\n");
-        return textOfPages(joined, pages);
-      }
-      return "";
-    };
-
-    // The text of each file to summarise: whole, or only its picked pages. Done
-    // before charging, so a page range that cannot be found costs nothing.
-    const sourceText = new Map<string, string>();
-    for (const doc of rows) {
-      const pages = pickedPages.get(doc.id);
-      if (!pages) {
-        sourceText.set(doc.id, doc.extracted_text ?? "");
-        continue;
-      }
-      const picked = await pagesFromChunks(doc.id, pages);
-      if (!picked.trim()) {
-        return json(
-          { error: `Couldn't find those pages in ${doc.file_name}. Try the whole file instead.` },
-          409,
-        );
-      }
-      sourceText.set(doc.id, picked);
-    }
-
-    // Charge before the DeepSeek call, after every validation above that can
-    // reject the request for reasons that have nothing to do with AI spend -
-    // a request for an unsupported file type should not cost a cookie.
-    cookieCharge = await chargeCookies(user.id, "last_minute", LAST_MINUTE_COOKIE_COST);
-    if (cookieCharge.status === "refused") {
-      return json(
-        {
-          error: "out_of_cookies",
-          remaining: cookieCharge.remaining,
-          allowance: cookieCharge.allowance,
-        },
-        402,
-      );
-    }
-    // Charge first, refund on failure: every `return` below that reports a
-    // synthesis failure goes through this so an abandoned generation is not a
-    // DeepSeek call the owner paid for and nobody was charged for.
-    const refundIfCharged = async () => {
-      if (cookieCharge?.status === "charged") await refundCookies(authHeader, cookieCharge.spendId);
-    };
-
-    const perDocBudget = Math.max(5000, Math.floor(TOTAL_EXCERPT_CHARS / rows.length));
-    const excerpts = rows
-      .map((doc, index) => {
-        const label = `Doc ${index + 1}: ${doc.file_name}`;
-        const kind = fileKind(doc);
-        const picked = pickedPages.get(doc.id);
-        const pages = picked
-          ? `Only these pages: ${picked.join(", ")}`
-          : doc.page_count
-            ? `${kind === "pptx" ? "Slides" : "Pages"}: ${doc.page_count}`
-            : "Length: unknown";
-        const text = sampleText(cleanText(sourceText.get(doc.id) ?? ""), perDocBudget);
-        return `${label}\nType: ${kindLabel(kind)}\n${pages}\n"""${text}"""`;
-      })
-      .join("\n\n");
-
-    const upstream = await fetchWithTimeout(
-      "https://api.deepseek.com/v1/chat/completions",
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${DEEPSEEK_API_KEY}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: Deno.env.get("DEEPSEEK_MODEL") || "deepseek-v4-pro",
-          temperature: 0.25,
-          response_format: { type: "json_object" },
-          messages: [
-            { role: "system", content: buildSystemPrompt() },
-            {
-              role: "user",
-              content: `Create one topic-organized Last Minute Master Note from these ${rows.length} study file excerpts.\n\n${excerpts}`,
-            },
-          ],
-        }),
-      },
-      DEEPSEEK_TIMEOUT_MS,
-    );
-
-    if (!upstream.ok) {
-      const text = await upstream.text();
-      console.error("last-minute DeepSeek error:", upstream.status, text);
-      await refundIfCharged();
-      return json({ error: "Last Minute synthesis failed. Please try again." }, 502);
-    }
-
-    const completion = await upstream.json();
-    const raw = completion.choices?.[0]?.message?.content ?? "{}";
-    let result: { title?: unknown; note?: unknown };
     try {
-      result = JSON.parse(raw);
-    } catch {
-      console.error("last-minute bad JSON:", raw);
-      await refundIfCharged();
-      return json({ error: "Last Minute returned an unreadable result. Try again." }, 502);
-    }
+      const token = authHeader.replace("Bearer ", "");
+      if (!token) return json({ error: "Missing authorization." }, 401);
 
-    const title =
-      typeof result.title === "string" && result.title.trim()
-        ? cleanAiText(result.title.trim())
-        : "Last Minute Master Note";
-    const note = cleanAiText(typeof result.note === "string" ? result.note : "");
-    if (!note.trim()) {
-      await refundIfCharged();
-      return json({ error: "Last Minute returned an empty note. Try again." }, 502);
-    }
+      const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+      const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+      const DEEPSEEK_API_KEY = Deno.env.get("DEEPSEEK_API_KEY");
+      if (!DEEPSEEK_API_KEY) return json({ error: "DeepSeek API key not configured." }, 500);
 
-    return json({
-      title,
-      note,
-      documents: rows.map((doc) => ({
-        id: doc.id,
-        file_name: doc.file_name,
-        file_type: doc.file_type,
-        page_count: doc.page_count,
-      })),
-    });
-  } catch (e) {
-    console.error("last-minute error:", e);
-    // Covers what the inline refunds above cannot: fetchWithTimeout() throws
-    // (a network failure, or the DEEPSEEK_TIMEOUT_MS abort) rather than
-    // resolving to a non-ok Response, which skips every `if (!upstream.ok)`
-    // style check and lands straight here. cookieCharge is still the outer
-    // `let`, so if a charge went through before this exception it is still
-    // visible and still refundable.
-    if (cookieCharge?.status === "charged") {
-      await refundCookies(authHeader, cookieCharge.spendId);
+      const admin = createClient(SUPABASE_URL, SERVICE_ROLE);
+      const { data: userData, error: userErr } = await admin.auth.getUser(token);
+      const user = userData?.user;
+      if (userErr || !user) return json({ error: "Invalid session." }, 401);
+
+      const body = (await readAiBody(req)) as {
+        docIds?: string[];
+        pages?: Record<string, unknown>;
+      };
+      const docIds = Array.isArray(body.docIds)
+        ? [...new Set(body.docIds.filter(Boolean))].slice(0, MAX_DOCS)
+        : [];
+      if (docIds.length === 0) return json({ error: "Choose at least one study file." }, 400);
+      // Optional: only these PDF pages of a file (the chat's "Save as Last Minute
+      // sheet" sends the pages an answer cited). The page limit then applies to
+      // the pages picked, not to the whole file.
+      const pickedPages = new Map<string, number[]>();
+      for (const [id, list] of Object.entries(body.pages ?? {})) {
+        if (!docIds.includes(id) || !Array.isArray(list)) continue;
+        const pages = [
+          ...new Set(list.map(Number).filter((n) => Number.isInteger(n) && n > 0)),
+        ].sort((a, b) => a - b);
+        if (pages.length > MAX_PAGES) {
+          return json({ error: `Pick at most ${MAX_PAGES} pages per file.` }, 400);
+        }
+        if (pages.length) pickedPages.set(id, pages);
+      }
+
+      const { data: docs, error: docsErr } = await admin
+        .from("documents")
+        .select("id, user_id, file_name, file_type, extracted_text, extract_status, page_count")
+        .eq("user_id", user.id)
+        .in("id", docIds);
+      if (docsErr) return json({ error: "Could not load selected documents." }, 500);
+
+      const rows = ((docs ?? []) as DocumentRow[]).filter((doc) => doc.user_id === user.id);
+      if (rows.length !== docIds.length) {
+        return json({ error: "Some selected documents could not be found." }, 404);
+      }
+
+      const invalid = rows.find((doc) => {
+        const kind = fileKind(doc);
+        const pageCount = doc.page_count ?? 0;
+        const hasText = Boolean((doc.extracted_text ?? "").trim());
+        const ready = doc.extract_status === "ready" || (!doc.extract_status && hasText);
+        return (
+          !kind ||
+          ((kind === "pdf" || kind === "pptx") &&
+            pageCount > MAX_PAGES &&
+            !pickedPages.has(doc.id)) ||
+          !ready ||
+          !hasText
+        );
+      });
+      if (invalid) {
+        const kind = fileKind(invalid);
+        if (!kind) {
+          return json(
+            {
+              error: `${invalid.file_name} is not a supported Last Minute file. Use PDF, PowerPoint, Word, text, or image notes.`,
+            },
+            400,
+          );
+        }
+        if (
+          (kind === "pdf" || kind === "pptx") &&
+          (invalid.page_count ?? 0) > MAX_PAGES &&
+          !pickedPages.has(invalid.id)
+        ) {
+          return json(
+            {
+              error: `${invalid.file_name} is over ${MAX_PAGES} ${kind === "pptx" ? "slides" : "pages"}.`,
+            },
+            400,
+          );
+        }
+        if (invalid.extract_status && invalid.extract_status !== "ready") {
+          return json({ error: `${invalid.file_name} is still processing.` }, 409);
+        }
+        return json({ error: `${invalid.file_name} has no extracted text yet.` }, 409);
+      }
+
+      // extracted_text is only a preview of a long file; the full text lives in
+      // its chunks, each stamped with its pages. The view resolves a pooled copy
+      // of a shared textbook; where it does not exist the raw table is the same.
+      const pagesFromChunks = async (documentId: string, pages: number[]): Promise<string> => {
+        for (const table of ["document_chunks_effective", "document_chunks"]) {
+          const { data, error } = await admin
+            .from(table)
+            .select("chunk_index, content")
+            .eq("document_id", documentId)
+            .lte("page_start", pages[pages.length - 1])
+            .gte("page_end", pages[0])
+            .order("chunk_index", { ascending: true });
+          if (error) continue;
+          const joined = ((data ?? []) as { content: string }[]).map((r) => r.content).join("\n\n");
+          return textOfPages(joined, pages);
+        }
+        return "";
+      };
+
+      // The text of each file to summarise: whole, or only its picked pages. Done
+      // before charging, so a page range that cannot be found costs nothing.
+      const sourceText = new Map<string, string>();
+      for (const doc of rows) {
+        const pages = pickedPages.get(doc.id);
+        if (!pages) {
+          sourceText.set(doc.id, doc.extracted_text ?? "");
+          continue;
+        }
+        const picked = await pagesFromChunks(doc.id, pages);
+        if (!picked.trim()) {
+          return json(
+            { error: `Couldn't find those pages in ${doc.file_name}. Try the whole file instead.` },
+            409,
+          );
+        }
+        sourceText.set(doc.id, picked);
+      }
+
+      // Charge before the DeepSeek call, after every validation above that can
+      // reject the request for reasons that have nothing to do with AI spend -
+      // a request for an unsupported file type should not cost a cookie.
+      cookieCharge = await chargeCookies(user.id, "last_minute", LAST_MINUTE_COOKIE_COST);
+      if (cookieCharge.status === "refused") {
+        return json(
+          {
+            error: "out_of_cookies",
+            remaining: cookieCharge.remaining,
+            allowance: cookieCharge.allowance,
+          },
+          402,
+        );
+      }
+      // Charge first, refund on failure: every `return` below that reports a
+      // synthesis failure goes through this so an abandoned generation is not a
+      // DeepSeek call the owner paid for and nobody was charged for.
+      const refundIfCharged = async () => {
+        if (cookieCharge?.status === "charged")
+          await refundCookies(authHeader, cookieCharge.spendId);
+      };
+
+      const perDocBudget = Math.max(5000, Math.floor(TOTAL_EXCERPT_CHARS / rows.length));
+      const excerpts = rows
+        .map((doc, index) => {
+          const label = `Doc ${index + 1}: ${doc.file_name}`;
+          const kind = fileKind(doc);
+          const picked = pickedPages.get(doc.id);
+          const pages = picked
+            ? `Only these pages: ${picked.join(", ")}`
+            : doc.page_count
+              ? `${kind === "pptx" ? "Slides" : "Pages"}: ${doc.page_count}`
+              : "Length: unknown";
+          const text = sampleText(cleanText(sourceText.get(doc.id) ?? ""), perDocBudget);
+          return `${label}\nType: ${kindLabel(kind)}\n${pages}\n"""${text}"""`;
+        })
+        .join("\n\n");
+
+      const upstream = await fetchWithTimeout(
+        "https://api.deepseek.com/v1/chat/completions",
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${DEEPSEEK_API_KEY}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model: Deno.env.get("DEEPSEEK_MODEL") || "deepseek-v4-pro",
+            temperature: 0.25,
+            response_format: { type: "json_object" },
+            messages: [
+              { role: "system", content: buildSystemPrompt() },
+              {
+                role: "user",
+                content: `Create one topic-organized Last Minute Master Note from these ${rows.length} study file excerpts.\n\n${excerpts}`,
+              },
+            ],
+          }),
+        },
+        DEEPSEEK_TIMEOUT_MS,
+      );
+
+      if (!upstream.ok) {
+        const text = await upstream.text();
+        console.error("last-minute DeepSeek error:", upstream.status, text);
+        await refundIfCharged();
+        return json({ error: "Last Minute synthesis failed. Please try again." }, 502);
+      }
+
+      const completion = await upstream.json();
+      const raw = completion.choices?.[0]?.message?.content ?? "{}";
+      let result: { title?: unknown; note?: unknown };
+      try {
+        result = JSON.parse(raw);
+      } catch {
+        console.error("last-minute bad JSON:", raw);
+        await refundIfCharged();
+        return json({ error: "Last Minute returned an unreadable result. Try again." }, 502);
+      }
+
+      const title =
+        typeof result.title === "string" && result.title.trim()
+          ? cleanAiText(result.title.trim())
+          : "Last Minute Master Note";
+      const note = cleanAiText(typeof result.note === "string" ? result.note : "");
+      if (!note.trim()) {
+        await refundIfCharged();
+        return json({ error: "Last Minute returned an empty note. Try again." }, 502);
+      }
+
+      return json({
+        title,
+        note,
+        documents: rows.map((doc) => ({
+          id: doc.id,
+          file_name: doc.file_name,
+          file_type: doc.file_type,
+          page_count: doc.page_count,
+        })),
+      });
+    } catch (e) {
+      console.error("last-minute error:", e);
+      // Covers what the inline refunds above cannot: fetchWithTimeout() throws
+      // (a network failure, or the DEEPSEEK_TIMEOUT_MS abort) rather than
+      // resolving to a non-ok Response, which skips every `if (!upstream.ok)`
+      // style check and lands straight here. cookieCharge is still the outer
+      // `let`, so if a charge went through before this exception it is still
+      // visible and still refundable.
+      if (cookieCharge?.status === "charged") {
+        await refundCookies(authHeader, cookieCharge.spendId);
+      }
+      return json(
+        { error: e instanceof Error ? e.message : "Unknown error" },
+        e instanceof UsageLimitError ? e.status : 500,
+      );
     }
-    return json(
-      { error: e instanceof Error ? e.message : "Unknown error" },
-      e instanceof UsageLimitError ? e.status : 500,
-    );
-  }
-});
+  }),
+);

@@ -6,6 +6,7 @@ import {
   chargeAiCreditsFor,
   refundAiCredits,
 } from "../_shared/usage-limits.ts";
+import { withUsageScope } from "../_shared/ai-usage.ts";
 import {
   balanceMcqs,
   leaksAnswer,
@@ -1708,167 +1709,44 @@ function requestedFlashcardCount(body: Body): number {
   return Math.min(Math.max(body.count || 10, 1), MAX_GENERATED_QUESTIONS);
 }
 
-Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") {
-    return new Response(null, { headers: corsHeaders });
-  }
-
-  // Declared outside the try so the catch block below can still see them -
-  // variables scoped inside `try { }` are not visible from its own `catch`.
-  const authHeaderRaw = req.headers.get("Authorization");
-  let cookieCharge: CookieCharge | null = null;
-
-  try {
-    const body = (await readAiBody(req)) as Body;
-    const deepSeekKey = Deno.env.get("DEEPSEEK_API_KEY");
-    // Optional: only gates the OpenAI rescue in callWithFallback. Already
-    // configured project-wide for chat/index.ts and embed/index.ts, but stays
-    // undefined-safe here so a missing key degrades to today's DeepSeek-only
-    // behaviour instead of failing the whole request.
-    const openAiKey = Deno.env.get("OPENAI_API_KEY") || undefined;
-
-    if (!deepSeekKey) return jsonResponse({ error: "DeepSeek API key not configured" }, 500);
-
-    if (body.action === "generate_plan") {
-      if (!hasUsableDocuments(body.documents) && !(body.courseOutline || "").trim()) {
-        return jsonResponse(
-          {
-            error:
-              "No readable text found in the selected files. Re-upload them (scanned PDFs need OCR) or paste a course outline.",
-          },
-          400,
-        );
-      }
-      cookieCharge = await chargeCookies(authHeaderRaw, "generate_plan", GENERATE_PLAN_COOKIE_COST);
-      if (cookieCharge.status === "refused") {
-        return jsonResponse(
-          {
-            error: "out_of_cookies",
-            remaining: cookieCharge.remaining,
-            allowance: cookieCharge.allowance,
-          },
-          402,
-        );
-      }
-      return jsonResponse(await generatePlan(body, deepSeekKey));
+Deno.serve(
+  withUsageScope("studybody", async (req: Request) => {
+    if (req.method === "OPTIONS") {
+      return new Response(null, { headers: corsHeaders });
     }
 
-    if (body.action === "generate_questions") {
-      if (!hasUsableDocuments(body.documents)) {
-        return jsonResponse(
-          {
-            error:
-              "StudyBody can only ask questions from your file's text, but no readable text was found. Re-upload the file (scanned PDFs need OCR).",
-          },
-          400,
-        );
-      }
-      cookieCharge = await chargeCookies(
-        authHeaderRaw,
-        "generate_questions",
-        questionsCookieCost(requestedQuestionCount(body)),
-      );
-      if (cookieCharge.status === "refused") {
-        return jsonResponse(
-          {
-            error: "out_of_cookies",
-            remaining: cookieCharge.remaining,
-            allowance: cookieCharge.allowance,
-          },
-          402,
-        );
-      }
-      // Opt-in: every real caller in this codebase now sets `stream: true` (see
-      // studybody-client.ts on both platforms), but a caller that omits it -
-      // present or future - gets EXACTLY today's behaviour, unchanged.
-      if (body.stream) {
-        const charged = cookieCharge;
-        return generationStreamResponse(
-          async (onBatch) => {
-            try {
-              const result = await generateQuestions(body, deepSeekKey, openAiKey, onBatch);
-              await settleQuestionCharge(
-                authHeaderRaw,
-                charged,
-                requestedQuestionCount(body),
-                result.questions.length,
-              );
-              return result;
-            } catch (err) {
-              // Charge first, refund on failure. Wrapped here rather than
-              // inside generationStreamResponse itself: the streaming
-              // Response has already been returned to the caller by the time
-              // this closure runs, so the outer catch-all below never sees
-              // this throw - this is the only place that both knows the
-              // charge happened AND sees the failure.
-              if (charged.status === "charged" && authHeaderRaw) {
-                await refundCookies(authHeaderRaw, charged.spendId);
-              }
-              throw err;
-            }
-          },
-          (result) => ({ questions: result.questions }),
-        );
-      }
-      const generated = await generateQuestions(body, deepSeekKey, openAiKey);
-      await settleQuestionCharge(
-        authHeaderRaw,
-        cookieCharge,
-        requestedQuestionCount(body),
-        generated.questions.length,
-      );
-      return jsonResponse(generated);
-    }
+    // Declared outside the try so the catch block below can still see them -
+    // variables scoped inside `try { }` are not visible from its own `catch`.
+    const authHeaderRaw = req.headers.get("Authorization");
+    let cookieCharge: CookieCharge | null = null;
 
-    if (body.action === "generate_flashcards") {
-      if (!hasUsableDocuments(body.documents)) {
-        return jsonResponse(
-          {
-            error:
-              "My Coach can only build flashcards from your file's text, but no readable text was found. Re-upload the file (scanned PDFs need OCR).",
-          },
-          400,
-        );
-      }
-      cookieCharge = await chargeCookies(
-        authHeaderRaw,
-        "generate_flashcards",
-        flashcardsCookieCost(requestedFlashcardCount(body)),
-      );
-      if (cookieCharge.status === "refused") {
-        return jsonResponse(
-          {
-            error: "out_of_cookies",
-            remaining: cookieCharge.remaining,
-            allowance: cookieCharge.allowance,
-          },
-          402,
-        );
-      }
-      if (body.stream) {
-        const charged = cookieCharge;
-        return generationStreamResponse(
-          async (onBatch) => {
-            try {
-              return await generateFlashcards(body, deepSeekKey, openAiKey, onBatch);
-            } catch (err) {
-              if (charged.status === "charged" && authHeaderRaw) {
-                await refundCookies(authHeaderRaw, charged.spendId);
-              }
-              throw err;
-            }
-          },
-          (result) => ({ flashcards: result.flashcards }),
-        );
-      }
-      return jsonResponse(await generateFlashcards(body, deepSeekKey, openAiKey));
-    }
+    try {
+      const body = (await readAiBody(req)) as Body;
+      const deepSeekKey = Deno.env.get("DEEPSEEK_API_KEY");
+      // Optional: only gates the OpenAI rescue in callWithFallback. Already
+      // configured project-wide for chat/index.ts and embed/index.ts, but stays
+      // undefined-safe here so a missing key degrades to today's DeepSeek-only
+      // behaviour instead of failing the whole request.
+      const openAiKey = Deno.env.get("OPENAI_API_KEY") || undefined;
 
-    if (body.action === "review_answers") {
-      // Objective grading is local arithmetic; only model coaching spends credits.
-      if (!gradeObjectively(body)) {
-        cookieCharge = await chargeCookies(authHeaderRaw, "review_answers", 1);
-        if (cookieCharge.status === "refused")
+      if (!deepSeekKey) return jsonResponse({ error: "DeepSeek API key not configured" }, 500);
+
+      if (body.action === "generate_plan") {
+        if (!hasUsableDocuments(body.documents) && !(body.courseOutline || "").trim()) {
+          return jsonResponse(
+            {
+              error:
+                "No readable text found in the selected files. Re-upload them (scanned PDFs need OCR) or paste a course outline.",
+            },
+            400,
+          );
+        }
+        cookieCharge = await chargeCookies(
+          authHeaderRaw,
+          "generate_plan",
+          GENERATE_PLAN_COOKIE_COST,
+        );
+        if (cookieCharge.status === "refused") {
           return jsonResponse(
             {
               error: "out_of_cookies",
@@ -1877,25 +1755,154 @@ Deno.serve(async (req: Request) => {
             },
             402,
           );
+        }
+        return jsonResponse(await generatePlan(body, deepSeekKey));
       }
-      return jsonResponse(await reviewAnswers(body, deepSeekKey));
-    }
 
-    return jsonResponse({ error: "Unknown StudyBody action" }, 400);
-  } catch (e) {
-    console.error("studybody error:", e);
-    // Charge first, refund on failure - see the header note above
-    // chargeCookies(). Only reached by the non-streaming paths (generatePlan,
-    // and generateQuestions/generateFlashcards when body.stream is falsy):
-    // the streaming paths catch their own failure and refund inline above,
-    // because by the time one fails the streaming Response has already been
-    // returned and this catch can no longer run for it.
-    if (cookieCharge?.status === "charged" && authHeaderRaw) {
-      await refundCookies(authHeaderRaw, cookieCharge.spendId);
+      if (body.action === "generate_questions") {
+        if (!hasUsableDocuments(body.documents)) {
+          return jsonResponse(
+            {
+              error:
+                "StudyBody can only ask questions from your file's text, but no readable text was found. Re-upload the file (scanned PDFs need OCR).",
+            },
+            400,
+          );
+        }
+        cookieCharge = await chargeCookies(
+          authHeaderRaw,
+          "generate_questions",
+          questionsCookieCost(requestedQuestionCount(body)),
+        );
+        if (cookieCharge.status === "refused") {
+          return jsonResponse(
+            {
+              error: "out_of_cookies",
+              remaining: cookieCharge.remaining,
+              allowance: cookieCharge.allowance,
+            },
+            402,
+          );
+        }
+        // Opt-in: every real caller in this codebase now sets `stream: true` (see
+        // studybody-client.ts on both platforms), but a caller that omits it -
+        // present or future - gets EXACTLY today's behaviour, unchanged.
+        if (body.stream) {
+          const charged = cookieCharge;
+          return generationStreamResponse(
+            async (onBatch) => {
+              try {
+                const result = await generateQuestions(body, deepSeekKey, openAiKey, onBatch);
+                await settleQuestionCharge(
+                  authHeaderRaw,
+                  charged,
+                  requestedQuestionCount(body),
+                  result.questions.length,
+                );
+                return result;
+              } catch (err) {
+                // Charge first, refund on failure. Wrapped here rather than
+                // inside generationStreamResponse itself: the streaming
+                // Response has already been returned to the caller by the time
+                // this closure runs, so the outer catch-all below never sees
+                // this throw - this is the only place that both knows the
+                // charge happened AND sees the failure.
+                if (charged.status === "charged" && authHeaderRaw) {
+                  await refundCookies(authHeaderRaw, charged.spendId);
+                }
+                throw err;
+              }
+            },
+            (result) => ({ questions: result.questions }),
+          );
+        }
+        const generated = await generateQuestions(body, deepSeekKey, openAiKey);
+        await settleQuestionCharge(
+          authHeaderRaw,
+          cookieCharge,
+          requestedQuestionCount(body),
+          generated.questions.length,
+        );
+        return jsonResponse(generated);
+      }
+
+      if (body.action === "generate_flashcards") {
+        if (!hasUsableDocuments(body.documents)) {
+          return jsonResponse(
+            {
+              error:
+                "My Coach can only build flashcards from your file's text, but no readable text was found. Re-upload the file (scanned PDFs need OCR).",
+            },
+            400,
+          );
+        }
+        cookieCharge = await chargeCookies(
+          authHeaderRaw,
+          "generate_flashcards",
+          flashcardsCookieCost(requestedFlashcardCount(body)),
+        );
+        if (cookieCharge.status === "refused") {
+          return jsonResponse(
+            {
+              error: "out_of_cookies",
+              remaining: cookieCharge.remaining,
+              allowance: cookieCharge.allowance,
+            },
+            402,
+          );
+        }
+        if (body.stream) {
+          const charged = cookieCharge;
+          return generationStreamResponse(
+            async (onBatch) => {
+              try {
+                return await generateFlashcards(body, deepSeekKey, openAiKey, onBatch);
+              } catch (err) {
+                if (charged.status === "charged" && authHeaderRaw) {
+                  await refundCookies(authHeaderRaw, charged.spendId);
+                }
+                throw err;
+              }
+            },
+            (result) => ({ flashcards: result.flashcards }),
+          );
+        }
+        return jsonResponse(await generateFlashcards(body, deepSeekKey, openAiKey));
+      }
+
+      if (body.action === "review_answers") {
+        // Objective grading is local arithmetic; only model coaching spends credits.
+        if (!gradeObjectively(body)) {
+          cookieCharge = await chargeCookies(authHeaderRaw, "review_answers", 1);
+          if (cookieCharge.status === "refused")
+            return jsonResponse(
+              {
+                error: "out_of_cookies",
+                remaining: cookieCharge.remaining,
+                allowance: cookieCharge.allowance,
+              },
+              402,
+            );
+        }
+        return jsonResponse(await reviewAnswers(body, deepSeekKey));
+      }
+
+      return jsonResponse({ error: "Unknown StudyBody action" }, 400);
+    } catch (e) {
+      console.error("studybody error:", e);
+      // Charge first, refund on failure - see the header note above
+      // chargeCookies(). Only reached by the non-streaming paths (generatePlan,
+      // and generateQuestions/generateFlashcards when body.stream is falsy):
+      // the streaming paths catch their own failure and refund inline above,
+      // because by the time one fails the streaming Response has already been
+      // returned and this catch can no longer run for it.
+      if (cookieCharge?.status === "charged" && authHeaderRaw) {
+        await refundCookies(authHeaderRaw, cookieCharge.spendId);
+      }
+      return jsonResponse(
+        { error: e instanceof Error ? e.message : "Unknown error" },
+        e instanceof UsageLimitError ? e.status : 500,
+      );
     }
-    return jsonResponse(
-      { error: e instanceof Error ? e.message : "Unknown error" },
-      e instanceof UsageLimitError ? e.status : 500,
-    );
-  }
-});
+  }),
+);
