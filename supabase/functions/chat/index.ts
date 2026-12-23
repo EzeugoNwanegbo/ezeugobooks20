@@ -2039,11 +2039,14 @@ function progressStreamResponse({
  * The reply for a student whose library is empty, streamed in the same shape
  * as a model answer so every client (web, Android, iPhone) shows it as one.
  */
-function emptyLibraryNudge(p: Profile): Response {
+function emptyLibraryNudge(p: Profile, fromWebsite: boolean): Response {
   const first = (p.name ?? "").trim().split(/\s+/)[0];
   const text =
     `Hey${first ? ` ${first}` : ""}, I'm built to help you get answers from files too big to read through yourself, like whole textbooks, lecture notes and past papers.\n\n` +
-    `Upload one to your Library first, or search for your textbook there (many are ready with no upload needed). Then ask me again and I'll answer from it, with the page it came from.`;
+    (fromWebsite
+      ? `Upload one to your Library first, or search for your textbook there (many are ready with no upload needed). Then ask me again and I'll answer from it, with the page it came from.`
+      : // The apps have no textbook search (2026-12-23): don't point at one.
+        `Upload one to your Library first. Then ask me again and I'll answer from it, with the page it came from.`);
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -2354,7 +2357,7 @@ Deno.serve(
           // Never block a question because this check failed: answer as usual.
           console.error("library count failed:", err);
         }
-        if (docCount === 0) return emptyLibraryNudge(body.profile);
+        if (docCount === 0) return emptyLibraryNudge(body.profile, !!req.headers.get("Origin"));
       }
 
       // Charge before any AI provider is called, and after the config checks

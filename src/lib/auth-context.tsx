@@ -286,7 +286,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
       signOut: async () => {
         try {
-          await supabase.auth.signOut();
+          // Only this browser. The default ("global") also signed the same
+          // account out of every phone and other browser (2026-12-23).
+          await supabase.auth.signOut({ scope: "local" });
         } catch (error) {
           setAuthError(getAuthErrorMessage(error));
         }
