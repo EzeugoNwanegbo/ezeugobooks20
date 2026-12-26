@@ -11,7 +11,7 @@ export const Route = createFileRoute("/privacy")({
   component: PrivacyPage,
 });
 
-const EFFECTIVE_DATE = "26 December 2026";
+const EFFECTIVE_DATE = "27 December 2026";
 const CONTACT_EMAIL = "nwanegboezeugo@gmail.com";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -158,10 +158,10 @@ function PrivacyPage() {
             </tbody>
           </table>
           <p style={{ marginTop: "0.75rem" }}>
-            In the app, PDFs you upload are stored privately in your account and read on our
-            servers. On the website, most files are read in your browser and only the text is sent
-            to us; large scanned PDFs are uploaded so we can read them. Deleting a file from your
-            library also deletes the uploaded PDF.
+            Most files are read on your phone or in your browser, and only the text is sent to us.
+            Files that can&apos;t be read that way, such as large scanned PDFs, and PDFs added in
+            older versions of the app, are uploaded and stored privately in your account so our
+            servers can read them. Deleting a file from your library also deletes the uploaded PDF.
           </p>
         </Section>
 
