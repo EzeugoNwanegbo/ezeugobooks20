@@ -11,7 +11,7 @@ export const Route = createFileRoute("/privacy")({
   component: PrivacyPage,
 });
 
-const EFFECTIVE_DATE = "16 December 2026";
+const EFFECTIVE_DATE = "26 December 2026";
 const CONTACT_EMAIL = "nwanegboezeugo@gmail.com";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -158,8 +158,10 @@ function PrivacyPage() {
             </tbody>
           </table>
           <p style={{ marginTop: "0.75rem" }}>
-            Raw PDF files are processed entirely in your browser using Tesseract.js. Only the
-            extracted text is sent to our servers - the original file is never uploaded.
+            In the app, PDFs you upload are stored privately in your account and read on our
+            servers. On the website, most files are read in your browser and only the text is sent
+            to us; large scanned PDFs are uploaded so we can read them. Deleting a file from your
+            library also deletes the uploaded PDF.
           </p>
         </Section>
 
@@ -237,6 +239,20 @@ function PrivacyPage() {
                 style={{ textDecoration: "underline" }}
               >
                 openai.com/policies/privacy-policy
+              </a>
+              .
+            </li>
+            <li>
+              <strong>Google Gemini</strong> - AI service used to find the right parts of your files
+              and to search the web. Text from your documents and your questions are sent to it. For
+              web searches, recent messages in the chat and your study profile are sent too. See{" "}
+              <a
+                href="https://policies.google.com/privacy"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ textDecoration: "underline" }}
+              >
+                policies.google.com/privacy
               </a>
               .
             </li>
