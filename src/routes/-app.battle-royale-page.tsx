@@ -44,7 +44,7 @@ import {
   Map as MapIcon,
   Play,
   RefreshCw,
-  Send,
+  ArrowUp,
   Swords,
   Users,
 } from "lucide-react";
@@ -953,7 +953,7 @@ export function BattleRoyalePage() {
 
           <div className="space-y-2">
             <Button onClick={() => void send()} disabled={!canSend} className="w-full">
-              <Send className="h-4 w-4" />
+              <ArrowUp className="h-4 w-4" strokeWidth={2.4} />
               {sending
                 ? "Sending…"
                 : format === "roadmap"
@@ -1065,7 +1065,7 @@ function PlayView({
         ))}
 
         <Button onClick={onSubmit} disabled={submitting} className="w-full">
-          <Send className="h-4 w-4" />
+          <ArrowUp className="h-4 w-4" strokeWidth={2.4} />
           {submitting ? "Submitting…" : "Submit & finish"}
         </Button>
       </div>

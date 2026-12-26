@@ -1,4 +1,6 @@
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { polishAnswer } from "@/lib/answer-polish";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
   BookOpen,
@@ -716,7 +718,21 @@ export function LastMinutePage() {
 
             <div className="grid gap-4 pt-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
               <div className="ai-response-document medai-prose max-w-none rounded-xl border border-border bg-background/40 p-4 text-sm">
-                <ReactMarkdown>{note}</ReactMarkdown>
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
+                  components={{
+                    table({ node, children, ...props }) {
+                      void node;
+                      return (
+                        <div className="gd-table-wrap">
+                          <table {...props}>{children}</table>
+                        </div>
+                      );
+                    },
+                  }}
+                >
+                  {polishAnswer(note)}
+                </ReactMarkdown>
               </div>
               <div className="rounded-xl border border-pop/20 bg-pop/10 p-4">
                 <GraduationCap className="h-5 w-5 text-pop" />

@@ -1,3 +1,4 @@
+import { guaranteeAnswer } from "../_shared/answer-guarantee.ts";
 import {
   fetchAiWithLimits,
   readAiBody,
@@ -227,6 +228,8 @@ async function fetchWithTimeout(
   input: string,
   init: RequestInit,
   timeoutMs: number,
+  // The most one call may write. Thinking modes need more: see callDeepSeekStream.
+  outputCap = 4096,
 ): Promise<Response> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort("timeout"), timeoutMs);
@@ -234,7 +237,7 @@ async function fetchWithTimeout(
   try {
     // Source-image lookups are ordinary GETs, not paid model requests.
     if (init.method !== "POST") return await fetch(input, { ...init, signal: controller.signal });
-    return await fetchAiWithLimits(input, { ...init, signal: controller.signal }, 4096);
+    return await fetchAiWithLimits(input, { ...init, signal: controller.signal }, outputCap);
   } catch (error) {
     if (controller.signal.aborted) {
       throw new StudentFacingError(
@@ -1098,8 +1101,15 @@ function callDeepSeekStream(
 ): Promise<Response> {
   // See isQuickMode: quick modes answer on Flash with thinking off.
   const quick = isQuickMode(mode);
-  const send = (model: string) =>
-    fetchWithTimeout(
+  const send = (model: string, thinks = !quick, cap = maxTokens) => {
+    // DeepSeek counts its silent thinking against max_tokens. On 2026-12-22 a
+    // Simplified answer (cap 2000, thinking on) spent all of it thinking and
+    // the student got only the length note. Modes that still think get the
+    // mode's cap PLUS room for the thinking. The same number is the call's
+    // hard limit: until 2026-12-25 the limiter cut it back to 4096, and two
+    // Detailed answers came out blank.
+    const allowed = thinks ? cap + DEEPSEEK_THINKING_ALLOWANCE : cap;
+    return fetchWithTimeout(
       "https://api.deepseek.com/v1/chat/completions",
       {
         method: "POST",
@@ -1110,22 +1120,30 @@ function callDeepSeekStream(
         body: JSON.stringify({
           model,
           stream: true,
-          // DeepSeek counts its silent thinking against max_tokens. On
-          // 2026-12-22 a Simplified answer (cap 2000, thinking on) spent all
-          // of it thinking and the student got only the length note. Modes
-          // that still think get the mode's cap PLUS room for the thinking.
-          max_tokens: quick ? maxTokens : maxTokens + DEEPSEEK_THINKING_ALLOWANCE,
+          max_tokens: allowed,
           // Higher than the research draft's 0.2: this text is read by the
           // student, so it needs some life, but notes stay structural.
           temperature: 0.4,
-          ...(quick ? { thinking: { type: "disabled" } } : {}),
+          ...(thinks ? {} : { thinking: { type: "disabled" } }),
           messages: [{ role: "system", content: systemPrompt }, ...messages],
         }),
       },
       timeoutMs,
+      thinks ? allowed : 4096,
     );
+  };
   const proModel = Deno.env.get("DEEPSEEK_MODEL") || "deepseek-v4-pro";
-  if (!quick) return send(proModel);
+  if (!quick) {
+    return send(proModel).then((resp) =>
+      resp.ok && resp.body
+        ? new Response(
+            // Never blank: if the thinking model writes nothing, Flash answers.
+            guaranteeAnswer(resp.body, () => send(DEEPSEEK_FAST_MODEL, false, 4096)),
+            { status: resp.status, headers: resp.headers },
+          )
+        : resp,
+    );
+  }
   return send(DEEPSEEK_FAST_MODEL).then(async (resp) => {
     // An unknown fast-model name is a 400/404: fall back to the Pro model.
     if (resp.status !== 400 && resp.status !== 404) return resp;
@@ -1209,6 +1227,7 @@ async function callGPTStream(
   mode?: Mode,
 ): Promise<Response> {
   const t = answerTarget(apiKey, model);
+  const thinks = t.deepseek && !isQuickMode(mode);
   const send = (m: string) =>
     fetchWithTimeout(
       t.url,
@@ -1223,7 +1242,7 @@ async function callGPTStream(
             ? {
                 model: m,
                 stream: true,
-                max_tokens: 8192,
+                max_tokens: thinks ? 8192 + DEEPSEEK_THINKING_ALLOWANCE : 8192,
                 temperature: 0.4,
                 ...(isQuickMode(mode) ? { thinking: { type: "disabled" } } : {}),
                 messages: [{ role: "system", content: systemPrompt }, ...messages],
@@ -1237,12 +1256,21 @@ async function callGPTStream(
         ),
       },
       GPT_REWRITE_START_TIMEOUT_MS,
+      thinks ? 8192 + DEEPSEEK_THINKING_ALLOWANCE : 4096,
     );
   const resp = await send(t.model);
   // An unknown fast-model name is a 400/404: fall back to the research model.
   if (t.deepseek && (resp.status === 400 || resp.status === 404)) {
     console.error("DeepSeek fast model rejected:", resp.status, await resp.text());
     return send(Deno.env.get("DEEPSEEK_MODEL") || "deepseek-v4-pro");
+  }
+  if (thinks && resp.ok && resp.body) {
+    return new Response(
+      guaranteeAnswer(resp.body, () =>
+        callGPTStream(apiKey, model, systemPrompt, messages, undefined),
+      ),
+      { status: resp.status, headers: resp.headers },
+    );
   }
   return resp;
 }

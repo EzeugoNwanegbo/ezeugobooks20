@@ -1599,73 +1599,71 @@ html.gd-low-power .gd-timeline-sub {
   color: var(--foreground);
   font-weight: 600;
 }
+/* Tailwind's reset removes list markers, so bullets and step numbers have to be
+   asked for: without this a numbered process showed no numbers. */
 .medai-prose ul,
 .medai-prose ol {
-  margin: 1rem 0 1rem 1.35rem;
+  margin: 0.75rem 0 1rem;
+  padding-left: 1.4rem;
+}
+.medai-prose ul {
+  list-style: disc;
+}
+.medai-prose ol {
+  list-style: decimal;
+}
+.medai-prose ul ul {
+  list-style: circle;
+}
+.medai-prose li > ul,
+.medai-prose li > ol {
+  margin: 0.4rem 0;
+}
+.medai-prose li::marker {
+  color: var(--pop);
+  font-weight: 600;
 }
 /* Bullets need room between them or a six-item list reads as a block of text
    with dots in it. */
 .medai-prose li {
-  margin: 0.4rem 0;
+  margin: 0.5rem 0;
+  padding-left: 0.2rem;
 }
+.medai-prose li > p {
+  margin: 0;
+}
+/* Sections are told apart by size and space alone (owner, 2026-12-26: "clean
+   and professional"). The old rules above and colour bars below every heading,
+   and the hairline between every paragraph, made an answer look like a form. */
 .medai-prose h1,
 .medai-prose h2,
-.medai-prose h3 {
-  font-weight: 700;
-  margin: 1rem 0 0.5rem;
+.medai-prose h3,
+.medai-prose h4 {
+  margin: 1.5rem 0 0.5rem;
   color: var(--foreground);
   font-family: var(--font-reading);
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+.medai-prose h1 {
+  font-size: 1.5rem;
 }
 .medai-prose h2 {
-  font-size: 1.35rem;
-  color: var(--foreground);
-}
-/* Each major section gets a hairline rule above it and a short colour bar
-   beneath the heading, so long answers read as clear, scannable chunks. */
-.medai-prose h2:not(:first-child) {
-  margin-top: 1.5rem;
-  padding-top: 1.1rem;
-  border-top: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
-}
-.medai-prose h2::after {
-  content: "";
-  display: block;
-  width: 2.25rem;
-  height: 2px;
-  margin-top: 0.4rem;
-  border-radius: 2px;
-  background: var(--gradient-pop);
+  margin-top: 2rem;
+  font-size: 1.25rem;
 }
 .medai-prose h3 {
+  font-size: 1.08rem;
+}
+.medai-prose h4 {
   font-size: 1rem;
 }
-.medai-prose h3:not(:first-child) {
-  margin-top: 1.25rem;
-  padding-top: 0.9rem;
-  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+.medai-prose > :first-child {
+  margin-top: 0;
 }
-/* Short accent bar under each section heading - turns a long answer into clean,
-   scannable chapters (the one place headings get colour). */
-.medai-prose h2::after,
-.medai-prose h3::after {
-  content: "";
-  display: block;
-  width: 2.1rem;
-  height: 2px;
-  margin-top: 0.4rem;
-  border-radius: 2px;
-  background: var(--gradient-pop);
-}
-.medai-prose h3::after {
-  width: 1.7rem;
-  opacity: 0.85;
-}
-/* Gentle separation between stacked paragraphs so dense, heading-light answers
-   don't turn into one solid wall of text. Kept very faint on purpose. */
-.medai-prose p + p {
-  margin-top: 0.9rem;
-  padding-top: 0.9rem;
-  border-top: 1px solid color-mix(in srgb, var(--foreground) 6%, transparent);
+.medai-prose :is(h1, h2, h3, h4) + :is(p, ul, ol) {
+  margin-top: 0.5rem;
 }
 .medai-prose code {
   background: var(--surface-elevated);
@@ -1688,24 +1686,35 @@ html.gd-low-power .gd-timeline-sub {
   color: var(--muted-foreground);
   margin: 0.75rem 0;
 }
+/* The frame scrolls, not the page: a wide comparison table on a phone. */
+.gd-table-wrap {
+  margin: 1.1rem 0;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
 .medai-prose table {
   width: 100%;
   border-collapse: collapse;
-  margin: 1rem 0;
-  overflow: hidden;
-  border-radius: 8px;
   font-size: 0.92em;
+  line-height: 1.55;
 }
 .medai-prose th,
 .medai-prose td {
-  border: 1px solid var(--border);
-  padding: 0.55rem 0.7rem;
+  min-width: 7rem;
+  padding: 0.65rem 0.85rem;
   text-align: left;
   vertical-align: top;
 }
+.medai-prose tbody tr + tr {
+  border-top: 1px solid var(--border);
+}
 .medai-prose th {
-  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  background: color-mix(in srgb, var(--foreground) 6%, transparent);
   font-weight: 600;
+}
+.medai-prose td:first-child {
+  font-weight: 500;
 }
 /* Inline auto-diagram (Mermaid). A calm card with a faint accent wash in one
    corner - the diagram itself carries the colour, the frame stays quiet. */
@@ -3291,15 +3300,8 @@ html.gd-low-power [style*="gd-dot-wave"] {
 .brutal .ai-response-document {
   background: var(--luxury-ai-bg);
 }
-/* The short accent bar under each section heading becomes a solid ink rule —
-   the gradient it normally uses is `none` in this theme. */
-.brutal .medai-prose h2::after,
-.brutal .medai-prose h3::after {
-  background: var(--brutal-ink);
-  height: 4px;
-}
-.brutal .medai-prose h2:not(:first-child),
-.brutal .medai-prose h3:not(:first-child) {
+.brutal .medai-prose h2:not(:first-child) {
+  padding-top: 1rem;
   border-top: 2px solid var(--brutal-ink);
 }
 .brutal .medai-prose pre {

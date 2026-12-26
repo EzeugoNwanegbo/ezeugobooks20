@@ -52,6 +52,7 @@ import {
 } from "@/lib/gamification";
 import { isNativeApp } from "@/lib/native";
 import { lookupTerm, isTermLookupComplete, type TermLookupState } from "@/lib/term-lookup";
+import { polishAnswer } from "@/lib/answer-polish";
 import { embedQuery, prefetchQueryEmbedding } from "@/lib/embeddings";
 import { importChunk } from "@/lib/lazy-import";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -78,7 +79,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import {
-  Send,
+  ArrowUp,
   BookOpen,
   Plus,
   MessageSquare,
@@ -325,13 +326,8 @@ type PersistedChatSession = {
 // diagrams automatically when a concept is visual, in every mode. The backend
 // Visuals pipeline stays dormant; users just can't pick it any more.
 // "Detailed+" is full study notes, structured for revision and offered as a PDF
-// once the answer lands. It is capped per day (see NOTES_DAILY_LIMIT).
+// once the answer lands. It costs cookies like any other answer.
 const CHAT_MODES = ["Simplified", "Detailed", "Detailed+", "Storytelling"] as const;
-// Detailed+ answers are the long, expensive ones (deep model tier + a full set
-// of notes), so each student gets a couple a day. Signed-in usage is counted
-// from their own saved messages; guests fall back to a per-day local tally.
-const NOTES_DAILY_LIMIT = 2;
-const NOTES_GUEST_USAGE_KEY = "gd_notes_usage";
 
 const SOURCE_MODES = ["My files only", "Files + general", "General knowledge"] as const;
 
@@ -723,39 +719,6 @@ function webSourcesFromJson(value: unknown): WebSource[] | undefined {
   return sources.length > 0 ? sources : undefined;
 }
 
-/** Local midnight, as the ISO string Postgres wants for a created_at filter. */
-function startOfTodayIso(): string {
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
-  return start.toISOString();
-}
-
-function todayKey(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
-}
-
-// Guests have no saved messages to count, so their tally lives locally and
-// resets by date. Cheap to bypass, but guests are already ephemeral.
-function readGuestNotesUsage(): number {
-  try {
-    const raw = window.localStorage.getItem(NOTES_GUEST_USAGE_KEY);
-    if (!raw) return 0;
-    const parsed = JSON.parse(raw) as { day?: string; used?: number };
-    return parsed.day === todayKey() ? (parsed.used ?? 0) : 0;
-  } catch {
-    return 0;
-  }
-}
-
-function writeGuestNotesUsage(used: number): void {
-  try {
-    window.localStorage.setItem(NOTES_GUEST_USAGE_KEY, JSON.stringify({ day: todayKey(), used }));
-  } catch {
-    // Storage unavailable - the in-memory count still holds for this session.
-  }
-}
-
 // THE KEYED PLATE, the citation itself.
 //
 // Grounded answers are required to open with "Source: <document>, <Page N>".
@@ -1040,8 +1003,6 @@ export function ChatPage() {
   const [listening, setListening] = useState(false);
   const [hideComposer, setHideComposer] = useState(false);
   const [isInputFocused, setIsInputFocused] = useState(false);
-  // Detailed+ answers used today, against NOTES_DAILY_LIMIT.
-  const [notesUsedToday, setNotesUsedToday] = useState(0);
   // "Continue in another AI" — briefly flips to a checkmark after copying.
   const [handoffCopied, setHandoffCopied] = useState(false);
   const lastScrollY = useRef(0);
@@ -1796,49 +1757,6 @@ export function ChatPage() {
     controller.abort();
   };
 
-  // How many Detailed+ answers this student has already had today. Counted from
-  // their own saved messages so the cap follows the account across devices.
-  useEffect(() => {
-    if (!user) {
-      setNotesUsedToday(readGuestNotesUsage());
-      return;
-    }
-    let active = true;
-    (async () => {
-      const { count, error } = await supabase
-        .from("messages")
-        .select("id", { count: "exact", head: true })
-        .eq("user_id", user.id)
-        .eq("role", "assistant")
-        .eq("mode", "Detailed+")
-        .gte("created_at", startOfTodayIso());
-      if (!active) return;
-      // On error, leave the count at 0 rather than locking someone out over a
-      // failed query.
-      if (error) {
-        console.warn("notes quota lookup", error);
-        return;
-      }
-      setNotesUsedToday(count ?? 0);
-    })();
-    return () => {
-      active = false;
-    };
-  }, [user]);
-
-  const notesLeftToday = Math.max(0, NOTES_DAILY_LIMIT - notesUsedToday);
-
-  // Switching into Detailed+ is blocked once the day's allowance is gone.
-  const applyMode = (next: ChatMode) => {
-    if (next === "Detailed+" && notesLeftToday === 0) {
-      toast("Detailed+ used up for today", {
-        description: `You get ${NOTES_DAILY_LIMIT} sets of full notes a day. It resets at midnight — Detailed still gives you the depth without the notes format.`,
-      });
-      return;
-    }
-    setMode(next);
-  };
-
   // Gates the "Explain recent response" handoff option — it needs a finished
   // answer to point at.
   const hasAssistantAnswer = messages.some(
@@ -2114,18 +2032,6 @@ export function ChatPage() {
     const content = (text ?? input).trim();
     if (!content || streaming) return;
 
-    // The selector can still be sitting on Detailed+ from a restored session
-    // after the allowance is gone, so the cap is enforced here too - this is the
-    // one path every answer goes through. Falls back to Detailed rather than
-    // refusing to answer.
-    const overNotesLimit = mode === "Detailed+" && notesLeftToday === 0;
-    const sendMode: ChatMode = overNotesLimit ? "Detailed" : mode;
-    if (overNotesLimit) {
-      setMode("Detailed");
-      toast("Detailed+ used up for today", {
-        description: `You get ${NOTES_DAILY_LIMIT} sets of full notes a day. Answering in Detailed instead - it resets at midnight.`,
-      });
-    }
     // Edit-and-rerun passes an explicitly truncated history (everything before
     // the edited message) rather than relying on `messages` state having
     // already been updated synchronously, plus the answer versions carried
@@ -2198,7 +2104,7 @@ export function ChatPage() {
       {
         role: "assistant",
         content: "",
-        mode: sendMode,
+        mode,
         ...(priorVersions.length > 0
           ? { versions: priorVersions, activeVersion: priorVersions.length }
           : {}),
@@ -2283,7 +2189,7 @@ export function ChatPage() {
           user_id: user.id,
           role: "user",
           content,
-          mode: sendMode,
+          mode,
         })
         .then(({ error }) => {
           if (error) console.error("save user msg", error);
@@ -2328,7 +2234,7 @@ export function ChatPage() {
             content: noMatchText,
             model_used: "library-search",
             source_type: "library",
-            mode: sendMode,
+            mode,
           })
           .then(({ error }) => {
             if (error) console.error("save assistant miss", error);
@@ -2365,7 +2271,7 @@ export function ChatPage() {
           webSources,
           // Remembered per answer so the PDF offer keeps showing on a Detailed+
           // answer even after the student switches the selector to another mode.
-          mode: sendMode,
+          mode,
           // The freshly-generated version isn't appended to `versions` until
           // it finishes (see onDone) - until then this just carries the prior
           // versions along so the nav row's data stays intact mid-stream.
@@ -2429,7 +2335,7 @@ export function ChatPage() {
       await streamChat({
         messages: requestMessages,
         profile: profileForRequest,
-        mode: sendMode,
+        mode,
         documents: documentsForRequest.length > 0 ? documentsForRequest : undefined,
         documentMode:
           documentsForRequest.length === 0 ? "none" : manuallySelected ? "selected" : "smart",
@@ -2537,15 +2443,6 @@ export function ChatPage() {
             });
           }
           logTiming("ai stream done", { chars: assistant.length });
-          // Only a delivered answer spends the allowance - a failed or cancelled
-          // request costs the student nothing.
-          if (assistant && sendMode === "Detailed+") {
-            setNotesUsedToday((used) => {
-              const next = used + 1;
-              if (!user) writeGuestNotesUsage(next);
-              return next;
-            });
-          }
           if (assistant && user) {
             await supabase.from("messages").insert({
               conversation_id: cid,
@@ -2555,7 +2452,7 @@ export function ChatPage() {
               model_used: metaModel || null,
               source_type: metaSource,
               source_refs: webSources.length > 0 ? webSources : null,
-              mode: sendMode,
+              mode,
             });
             await supabase
               .from("conversations")
@@ -3143,8 +3040,7 @@ export function ChatPage() {
                 <div className="gd-input-bottom">
                   <ComposerPlusMenu
                     mode={mode}
-                    onPickMode={applyMode}
-                    notesLeftToday={notesLeftToday}
+                    onPickMode={setMode}
                     sourceMode={sourceMode}
                     onPickSource={applySourceMode}
                     onAddFile={() => {
@@ -3191,12 +3087,7 @@ export function ChatPage() {
                         type="button"
                         aria-pressed={mode === option.mode}
                         onMouseDown={keepFocus}
-                        onClick={() => applyMode(option.mode)}
-                        title={
-                          option.mode === "Detailed+"
-                            ? `${notesLeftToday} of ${NOTES_DAILY_LIMIT} left today`
-                            : undefined
-                        }
+                        onClick={() => setMode(option.mode)}
                       >
                         {option.label}
                       </button>
@@ -3210,7 +3101,7 @@ export function ChatPage() {
                       onMouseDown={keepFocus}
                       title="Cancel response"
                       aria-label="Cancel response"
-                      className="h-[44px] w-[44px] flex items-center justify-center rounded-xl border border-destructive/40 bg-destructive/10 text-destructive transition-colors hover:bg-destructive/15"
+                      className="h-[44px] w-[44px] flex items-center justify-center rounded-full border border-destructive/40 bg-destructive/10 text-destructive transition-colors hover:bg-destructive/15"
                     >
                       <Square className="h-3.5 w-3.5 fill-current" />
                     </button>
@@ -3220,9 +3111,9 @@ export function ChatPage() {
                       aria-label="Send question"
                       disabled={!input.trim()}
                       onMouseDown={keepFocus}
-                      className="btn-pop h-[44px] w-[44px] flex items-center justify-center rounded-xl"
+                      className="btn-pop h-[44px] w-[44px] flex items-center justify-center rounded-full"
                     >
-                      <Send className="h-4 w-4" />
+                      <ArrowUp className="h-5 w-5" strokeWidth={2.4} />
                     </button>
                   )}
                 </div>
@@ -3389,8 +3280,7 @@ function FilePickerDialog({
 // modes and the answer-source modes - not a new feature and not a new mode.
 // Level 1 lists "Add file" plus the two groups; level 2 is a submenu that marks
 // whichever option is currently in effect (`mode` / `sourceMode` are the same
-// state the toolbar and mobile pills read, so a forced switch - e.g. the
-// over-limit Detailed+ fallback in send() - shows up here immediately).
+// state the toolbar and mobile pills read).
 //
 // Built on the shadcn/Radix dropdown-menu primitive, which supplies the focus
 // trap, Escape-to-close, outside-click, roving arrow-key navigation, submenu
@@ -3398,14 +3288,12 @@ function FilePickerDialog({
 function ComposerPlusMenu({
   mode,
   onPickMode,
-  notesLeftToday,
   sourceMode,
   onPickSource,
   onAddFile,
 }: {
   mode: ChatMode;
   onPickMode: (next: ChatMode) => void;
-  notesLeftToday: number;
   sourceMode: SourceMode;
   onPickSource: (next: SourceMode) => void;
   onAddFile: () => void;
@@ -3466,11 +3354,6 @@ function ComposerPlusMenu({
                 {CHAT_MODES.map((m) => (
                   <DropdownMenuRadioItem key={m} value={m} className="rounded-xl py-2 text-sm">
                     <span className="flex-1">{m}</span>
-                    {m === "Detailed+" && (
-                      <span className="ml-2 text-[11px] text-muted-foreground">
-                        {notesLeftToday}/{NOTES_DAILY_LIMIT}
-                      </span>
-                    )}
                   </DropdownMenuRadioItem>
                 ))}
               </DropdownMenuRadioGroup>
@@ -4945,10 +4828,10 @@ function MessageBody({
             type="submit"
             title="Send inline question"
             aria-label="Send inline question"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-45"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-45"
             disabled={!inlineInput.trim()}
           >
-            <Send className="h-3.5 w-3.5" />
+            <ArrowUp className="h-4 w-4" strokeWidth={2.4} />
           </button>
           <button
             type="button"
@@ -5013,6 +4896,14 @@ function MessageBody({
         }
         return <pre {...props}>{children}</pre>;
       },
+      table({ node, children, ...props }) {
+        void node;
+        return (
+          <div className="gd-table-wrap">
+            <table {...props}>{children}</table>
+          </div>
+        );
+      },
       // Every paragraph gets key-term wrapping (a no-op when there are no
       // terms), so this is safe whether or not termRegex is set.
       p({ node, children, ...props }) {
@@ -5060,7 +4951,7 @@ function MessageBody({
     };
     const renderMd = (content: string, key?: string) => (
       <ReactMarkdown key={key} remarkPlugins={REMARK_PLUGINS} components={termComponents}>
-        {linkInlineCitations(content, sourcePages)}
+        {polishAnswer(linkInlineCitations(content, sourcePages))}
       </ReactMarkdown>
     );
 

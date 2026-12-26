@@ -63,8 +63,11 @@ export function TextbookSearch({
   return (
     <section className="gd-textbook-search" aria-label="Find a textbook">
       <div className="gd-textbook-search-head">
-        <h2>Find your textbook - no upload needed</h2>
-        <p>G&amp;D already has textbooks ready to study. Search for yours and add it in one tap.</p>
+        <h2>Check if we have your textbook</h2>
+        <p>
+          G&amp;D has a small shelf of shared textbooks, and it grows as students share. If yours is
+          there, add it in one tap.
+        </p>
       </div>
       <label className="gd-textbook-search-bar">
         <Search className="h-5 w-5 shrink-0" aria-hidden="true" />
@@ -72,7 +75,7 @@ export function TextbookSearch({
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search textbooks, e.g. Guyton, Davidson, Hutchison"
+          placeholder="Search by book title"
           aria-label="Search G&D's textbooks"
           enterKeyHint="search"
         />
