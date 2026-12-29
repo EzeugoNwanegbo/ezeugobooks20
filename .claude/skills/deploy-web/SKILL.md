@@ -1,84 +1,44 @@
 ---
 name: deploy-web
-description: Ship the G&D web app to production at gd1.online. Builds the static bundle, commits and pushes to main to trigger the Hostinger FTP deploy via GitHub Actions, watches the workflow run, then verifies the live site. Use when the user says "deploy", "push to web", "ship the site", "publish", "go live", or "update gd1.online".
+description: Ship the G&D website to production at gd1.online by pushing to main, then confirm the live site serves the new commit. Use when the user says "deploy", "push to web", "ship the site", "publish", "go live", or "update gd1.online". Not for the Android or iPhone apps.
 ---
 
-# Deploy G&D to the web (gd1.online)
+# Deploy the G&D website
 
-The production site is a **static** Vite build served from Hostinger. Pushing to
-`main` triggers `.github/workflows/deploy.yml`, which runs `npm run build:static`
-and FTP-uploads `dist/` to `public_html/`. The same workflow deploys the
-`last-minute` Supabase edge function.
+A push to `main` is the release. It starts two things:
+- **Vercel** builds and publishes the site (settings in `vercel.json`).
+- **`.github/workflows/deploy.yml`** deploys all Supabase functions, builds and tests the site, then waits up to five minutes for gd1.online to serve the commit.
 
-**Live URL:** https://gd1.online
-**Repo:** EzeugoNwanegbo/ezeugobooks20 (`origin`, branch `main`)
+So a push also ships any function changes on `main`. Mention them to the user.
 
-## Before you touch anything
-
-- Confirm the working dir is `project-compass-production/` and the inner git repo
-  is on `main` tracking `origin/main`. (The parent folder has its own unrelated
-  `.git` — always operate in the inner repo.)
-- This deploy is **outward-facing and auto-deploys on push to main**. Confirm the
-  user actually wants to go live before pushing, unless they already said so.
+If the user asked to deploy, that is the go-ahead. If they only asked for a change, ask before pushing to `main`.
 
 ## Steps
 
-1. **Build locally first to catch failures cheaply.** GitHub Actions minutes and a
-   broken live site are more expensive than a local build.
+1. Tell the user in a sentence what is about to go live.
+2. Run `git fetch origin`, then check the branch, `git status` and the diff against `origin/main`. Other sessions push here too, so bring in new commits first. Never force-push.
+3. Run `npx tsc --noEmit` and `npm run build:static` at the same time. Fix any failure your change caused before pushing. Report type errors that were there before.
+4. Stage files by name. Leave out `dist/`, `.env*`, zips, logs and `node_modules`.
+5. Commit with a short subject in the style of `git log`, then `git push origin main`.
+6. Follow the run for this commit:
    ```
-   npm run build:static
+   gh run list --workflow=deploy.yml --commit "$(git rev-parse HEAD)" --limit 1
+   gh run watch <run-id> --exit-status
    ```
-   This runs `clean-dist` → `vite build --config vite.static.config.ts` →
-   `prepare-static-dist` (writes `.htaccess` SPA fallback + cache headers). If it
-   fails, fix the build before pushing — do not push a broken build.
+   A new push cancels the run in progress, so push once.
 
-   Note: `VITE_*` values are baked in at build time. The **live** deploy uses the
-   values in GitHub Secrets, not your local `.env`; your local build only proves
-   the code compiles.
+## What counts as done
 
-2. **Stage only intentional source changes.** Never stage `dist/`, `*.zip`,
-   `node_modules`, `.env`, build logs (`*.log`, `*.err`), or the `android/` build
-   output. Show the user `git status` and the diff summary if anything looks off.
+- `verify-live` passed. It reads the `app-build` tag on gd1.online and compares it with the commit.
+- `deploy-edge-functions` really deployed. The job also passes when `SUPABASE_ACCESS_TOKEN` is missing, so look in the log for "Skip Edge Function deploy".
 
-3. **Commit** in the repo's style (short, imperative subject; see `git log`). End
-   the message with the Co-Authored-By trailer.
+If `verify-live` fails while the build passed, look at the Vercel deployment for that commit.
 
-4. **Push to main** — this is the trigger:
-   ```
-   git push origin main
-   ```
+## Report
 
-5. **Watch the deploy.** Find and follow the run:
-   ```
-   gh run list --workflow=deploy.yml --limit 1
-   gh run watch <run-id>
-   ```
-   The workflow has two jobs: `deploy-edge-functions` (skips gracefully if
-   `SUPABASE_ACCESS_TOKEN` is unset) and `build-and-deploy` (the FTP publish).
-   Report the outcome of both.
+Two or three sentences: what is live, the commit, and anything that failed or was skipped. For a failure, quote the lines that show the cause.
 
-6. **Verify live.** The entry `index.html` is served `no-cache`, so a new deploy is
-   visible immediately. Confirm the site is up and serving the new bundle:
-   ```
-   curl -sI "https://gd1.online/?cb=$(date +%s)"
-   curl -s "https://gd1.online/?cb=$(date +%s)" | grep -o 'assets/[^"]*\.js' | head
-   ```
-   Optionally cross-check the hashed asset filename against your local `dist/assets/`
-   to confirm the bundle actually rolled over.
+## Good to know
 
-## Report back
-
-State plainly: build result, commit pushed, both CI job outcomes, and whether
-gd1.online is serving the new build. If CI failed, paste the failing step's log —
-don't claim success.
-
-## Gotchas
-
-- **Secrets live in GitHub, not the repo.** If the live build behaves differently
-  from local, check repo Secrets (`VITE_SUPABASE_*`, `VITE_POSTHOG_*`, `FTP_*`).
-- **Concurrency:** the workflow cancels an in-progress deploy if you push again
-  (`concurrency: hostinger-deploy`). Don't rapid-fire pushes.
-- **This is not the Render or Cloudflare path.** Render auto-deploys separately from
-  `render.yaml` (SSR build); Cloudflare is manual via `wrangler`. This skill only
-  covers the Hostinger static production site. See `deploy-edge-functions` for
-  Supabase functions beyond `last-minute`.
+- Vercel and GitHub each hold their own copy of the `VITE_*` values. If the live site behaves differently from the CI build, compare the names set in both.
+- The workflow's `hostinger-deploy` group name is left over from the old host. Hostinger no longer serves the site.
