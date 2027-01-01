@@ -61,12 +61,19 @@ function DeleteAccountPage() {
             }}
           >
             <li>Open the G&D app and sign in to your account.</li>
-            <li>Tap the menu icon (top-left on mobile, or the sidebar on desktop).</li>
+            <li>Tap the menu icon at the top left.</li>
             <li>
-              Scroll to the bottom of the menu and tap <strong>Delete account</strong>.
+              Tap <strong>your name</strong> at the bottom of the menu. This opens{" "}
+              <strong>Settings</strong>.
             </li>
             <li>
-              Read the confirmation prompt, then tap <strong>Delete account</strong> to confirm.
+              Tap <strong>Delete account</strong>.
+            </li>
+            <li>
+              Tap <strong>Delete my account</strong>.
+            </li>
+            <li>
+              Read the message, then tap <strong>Delete</strong> to confirm.
             </li>
           </ol>
         </div>
